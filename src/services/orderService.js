@@ -1,7 +1,3 @@
-// ============================================================
-// src/services/orderService.js
-// ============================================================
-
 import { supabase, TABLES, VIEWS } from '../supabase/supabase.js'
 
 const formatUtcRange = (dateFrom, dateTo) => {
@@ -74,24 +70,30 @@ export async function createOrder(orderData, items) {
     .map(async (item) => {
       const { data: product } = await supabase
         .from(TABLES.PRODUCTS)
-        .select('category_slug, inventory_enabled, current_stock, current_weight, pieces_per_packet')
+        .select('category_slug, inventory_enabled, current_stock, current_weight, stock_unit, pieces_per_packet')
         .eq('id', item.product_id)
         .single()
 
       if (!product || !product.inventory_enabled) return
 
       let updatePayload = {}
+      const itemQty = Number(item.quantity ?? item.qty ?? 1)
 
       if (product.category_slug === 'drinks') {
-        const newStock = Math.max(0, (product.current_stock || 0) - item.quantity)
+        const newStock = Math.max(0, (product.current_stock || 0) - itemQty)
         const pieces = product.pieces_per_packet || 1
         const newPackets = Math.floor(newStock / pieces)
         updatePayload = { current_stock: newStock, number_of_packets: newPackets }
       } else if (product.category_slug === 'desserts') {
-        const newWeight = Math.max(0, (product.current_weight || 0) - item.quantity)
+        let deductAmount = itemQty
+        if (product.stock_unit === 'gram') {
+          deductAmount = itemQty * 1000
+        }
+        const currentW = Number(product.current_weight || 0)
+        const newWeight = Math.max(0, currentW - deductAmount)
         updatePayload = { current_weight: newWeight }
       } else {
-        const newStock = Math.max(0, (product.current_stock || 0) - item.quantity)
+        const newStock = Math.max(0, (product.current_stock || 0) - itemQty)
         updatePayload = { current_stock: newStock }
       }
 
@@ -208,19 +210,18 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
 
   const existingItems = oldOrder.order_items || []
 
-  // 1. حساب الفارق وتحديث المخزون بناءً على التعديلات (زيادة أو نقصان)
   for (const newItem of newItems) {
     if (!newItem.product_id) continue
 
     const matchedOld = existingItems.find(o => String(o.product_id) === String(newItem.product_id))
     const oldQty = matchedOld ? Number(matchedOld.quantity || 0) : 0
     const newQty = Number(newItem.quantity || 0)
-    const qtyDiff = newQty - oldQty // موجِب يعني زادت الكمية، سالب يعني نقصت
+    const qtyDiff = newQty - oldQty
 
     if (qtyDiff !== 0) {
       const { data: product } = await supabase
         .from(TABLES.PRODUCTS)
-        .select('category_slug, inventory_enabled, current_stock, current_weight, pieces_per_packet')
+        .select('category_slug, inventory_enabled, current_stock, current_weight, stock_unit, pieces_per_packet')
         .eq('id', newItem.product_id)
         .single()
 
@@ -232,7 +233,12 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
           const newPackets = Math.floor(newStock / pieces)
           updatePayload = { current_stock: newStock, number_of_packets: newPackets }
         } else if (product.category_slug === 'desserts') {
-          const newWeight = Math.max(0, (product.current_weight || 0) - qtyDiff)
+          let diffAmount = qtyDiff
+          if (product.stock_unit === 'gram') {
+            diffAmount = qtyDiff * 1000
+          }
+          const currentW = Number(product.current_weight || 0)
+          const newWeight = Math.max(0, currentW - diffAmount)
           updatePayload = { current_weight: newWeight }
         } else {
           const newStock = Math.max(0, (product.current_stock || 0) - qtyDiff)
@@ -247,7 +253,6 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
     }
   }
 
-  // 2. إرجاع مخزون الأصناف التي تم حذفها بالكامل من الفاتورة
   for (const oldItem of existingItems) {
     if (!oldItem.product_id) continue
     const stillExists = newItems.some(n => String(n.product_id) === String(oldItem.product_id))
@@ -256,7 +261,7 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
       if (oldQty > 0) {
         const { data: product } = await supabase
           .from(TABLES.PRODUCTS)
-          .select('category_slug, inventory_enabled, current_stock, current_weight, pieces_per_packet')
+          .select('category_slug, inventory_enabled, current_stock, current_weight, stock_unit, pieces_per_packet')
           .eq('id', oldItem.product_id)
           .single()
 
@@ -268,7 +273,12 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
             const newPackets = Math.floor(newStock / pieces)
             updatePayload = { current_stock: newStock, number_of_packets: newPackets }
           } else if (product.category_slug === 'desserts') {
-            const newWeight = (product.current_weight || 0) + oldQty
+            let addAmount = oldQty
+            if (product.stock_unit === 'gram') {
+              addAmount = oldQty * 1000
+            }
+            const currentW = Number(product.current_weight || 0)
+            const newWeight = currentW + addAmount
             updatePayload = { current_weight: newWeight }
           } else {
             const newStock = (product.current_stock || 0) + oldQty
