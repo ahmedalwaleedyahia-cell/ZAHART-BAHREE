@@ -1,247 +1,153 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import { createOrder, fetchOrders, fetchTodaySummary, subscribeToOrders, deleteOrder as deleteOrderService, updateOrderStatus as updateOrderStatusService, updateOrderItems as updateOrderItemsService } from '../services/orderService.js'
-import { supabase, TABLES } from '../supabase/supabase.js'
-import { useAuth } from './AuthContext.jsx'
-import { useSettings } from './SettingsContext.jsx'
+// ============================================================
+// src/context/ProductsContext.jsx
+// Global products + categories state with realtime sync
+// ============================================================
 
-const OrdersContext = createContext(null)
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
+import {
+  fetchProducts,
+  fetchCategories,
+  fetchProduct,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  toggleProductAvailability,
+  subscribeToProducts,
+  uploadProductImage,
+} from '../services/productService.js'
 
-export function OrdersProvider({ children }) {
-  const { profile } = useAuth()
-  const { settings } = useSettings()
+const ProductsContext = createContext(null)
 
-  const [cart, setCart] = useState([])
-  const [paymentMethod, setPaymentMethod] = useState('cash')
-  const [orderType, setOrderType] = useState('dine_in')
-  const [discountPct, setDiscountPct] = useState(0)
-  const [orderNotes, setOrderNotes] = useState('')
-  const [cashGiven, setCashGiven] = useState('')
-
-  const [orders, setOrders] = useState([])
-  const [todaySummary, setTodaySummary] = useState(null)
+export function ProductsProvider({ children }) {
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
-  const [processing, setProcessing] = useState(false)
-  const [lastOrder, setLastOrder] = useState(null)
-
-  const [dynamicVatRate, setDynamicVatRate] = useState(0)
-
-  useEffect(() => {
-    if (settings?.vat_rate !== undefined) {
-      setDynamicVatRate(Number(settings.vat_rate))
-    }
-  }, [settings])
-
+  const [error, setError] = useState(null)
   const channelRef = useRef(null)
 
-  const loadOrders = useCallback(async (options = {}) => {
+  // ── Initial load ─────────────────────────────────────────
+  const loadAll = useCallback(async () => {
     setLoading(true)
-    const [ordersResult, summaryResult] = await Promise.all([
-      fetchOrders({ limit: 1000, ...options }),
-      fetchTodaySummary(),
+    setError(null)
+
+    const [prodResult, catResult] = await Promise.all([
+      fetchProducts(),
+      fetchCategories(),
     ])
-    if (!ordersResult?.error && ordersResult?.data) setOrders(ordersResult.data)
-    if (!summaryResult?.error && summaryResult?.data) setTodaySummary(summaryResult.data)
+
+    if (prodResult.error) {
+      setError(prodResult.error)
+      console.error('Products load error:', prodResult.error)
+    } else {
+      setProducts(prodResult.data)
+    }
+
+    if (catResult.error) {
+      console.error('Categories load error:', catResult.error)
+    } else {
+      setCategories(catResult.data)
+    }
+
     setLoading(false)
   }, [])
 
-  useEffect(() => { if (profile) loadOrders() }, [profile, loadOrders])
+  useEffect(() => { loadAll() }, [loadAll])
 
+  // ── Realtime — re-fetch full product on changes ────────
+  // We re-fetch the full row (with joined category) instead of using
+  // the raw payload which lacks the joined `category` object.
   useEffect(() => {
-    if (!profile) return
-
-    channelRef.current = subscribeToOrders({
-      onInsert: (newOrder) => {
-        if (!newOrder?.id) return
-        setOrders(prev => {
-          if (prev.find(o => o.id === newOrder.id)) return prev
-          return [newOrder, ...prev]
+    channelRef.current = subscribeToProducts({
+      onInsert: async (raw) => {
+        // Fetch full row with category join
+        const { data } = await fetchProduct(raw.id)
+        if (!data) return
+        setProducts(prev => {
+          if (prev.find(p => p.id === data.id)) return prev
+          return [...prev, data].sort((a, b) =>
+            (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)
+          )
         })
-        fetchTodaySummary().then(r => { if (!r?.error && r?.data) setTodaySummary(r.data) })
+      },
+      onUpdate: async (raw) => {
+        const { data } = await fetchProduct(raw.id)
+        if (!data) return
+        setProducts(prev => prev.map(p => p.id === data.id ? data : p))
+      },
+      onDelete: (raw) => {
+        setProducts(prev => prev.filter(p => p.id !== raw.id))
       },
     })
 
     return () => {
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current)
-        channelRef.current = null
-      }
-    }
-  }, [profile])
-
-  const addToCart = useCallback((product) => {
-    if (!product?.id) return
-    setCart(prev => {
-      const existing = prev.find(c => c.id === product.id)
-      if (existing) {
-        return prev.map(c => c.id === product.id ? { ...c, qty: c.qty + 1 } : c)
-      }
-      return [...prev, { ...product, qty: 1 }]
-    })
-  }, [])
-
-  const removeFromCart = useCallback((productId) => {
-    setCart(prev => prev.filter(c => c.id !== productId))
-  }, [])
-
-  const updateQty = useCallback((productId, qty) => {
-    if (qty <= 0) {
-      setCart(prev => prev.filter(c => c.id !== productId))
-    } else {
-      setCart(prev => prev.map(c => c.id === productId ? { ...c, qty } : c))
+      channelRef.current?.unsubscribe()
     }
   }, [])
 
-  const clearCart = useCallback(() => {
-    setCart([])
-    setDiscountPct(0)
-    setOrderNotes('')
-    setCashGiven('')
-    setPaymentMethod('cash')
-    setOrderType('dine_in')
+  // ── Actions ───────────────────────────────────────────────
+  const addProduct = useCallback(async (productData) => {
+    const { data, error } = await createProduct(productData)
+    if (error) return { data: null, error }
+    // No optimistic insert — realtime onInsert is the single source of truth.
+    // It fetches the full row (with category join) and guards against duplicates.
+    // Removing the optimistic step eliminates the double-card bug where both
+    // the optimistic insert AND the realtime insert rendered the same product.
+    return { data, error: null }
   }, [])
 
-  const subtotal = cart.reduce((acc, item) => acc + Number(item.price || 0) * Number(item.qty || 0), 0)
-  const discountAmount = subtotal * (Number(discountPct || 0) / 100)
-  const taxable = Math.max(0, subtotal - discountAmount)
-  const vatAmount = dynamicVatRate > 0 ? taxable * (dynamicVatRate / 100) : 0
-  const totalAmount = taxable + vatAmount
-  const changeAmount = cashGiven ? Math.max(0, parseFloat(cashGiven) - totalAmount) : 0
-  const cartCount = cart.reduce((acc, item) => acc + (item.qty || 0), 0)
+  const editProduct = useCallback(async (id, updates) => {
+    const { data, error } = await updateProduct(id, updates)
+    if (error) return { data: null, error }
+    if (data) setProducts(prev => prev.map(p => p.id === id ? data : p))
+    return { data, error: null }
+  }, [])
 
-  const processPayment = useCallback(async () => {
-    if (cart.length === 0) return { error: 'Cart is empty' }
-    if (processing) return { error: 'Payment already in progress' }
-
-    const cash = parseFloat(cashGiven) || 0
-    if (paymentMethod === 'cash' && cash > 0 && cash < totalAmount) {
-      return { error: 'Insufficient cash received' }
-    }
-
-    setProcessing(true)
-
-    const orderData = {
-      cashierName: profile?.full_name || 'Cashier',
-      paymentMethod,
-      orderType,
-      subtotal,
-      discountPct: parseFloat(discountPct) || 0,
-      discountAmount,
-      vatRate: Number(dynamicVatRate || 0),
-      vatAmount: Number(vatAmount || 0),
-      totalAmount: Number(totalAmount || 0),
-      cashGiven: paymentMethod === 'cash' ? cash : null,
-      changeAmount: paymentMethod === 'cash' ? changeAmount : null,
-      notes: orderNotes,
-    }
-
-    const itemsPayload = cart.map(item => ({
-      product_id: item.id,
-      product_name: item.name || item.product_name || 'Item',
-      product_name_ar: item.name_ar || item.product_name_ar || item.name || null,
-      product_emoji: item.emoji || '🍽️',
-      unit_price: Number(item.price),
-      quantity: Number(item.qty),
-      line_total: Number(item.price) * Number(item.qty),
-      category: item.category || 'food'
-    }))
-
-    const { data, error } = await createOrder(orderData, itemsPayload)
-    setProcessing(false)
-
+  const removeProduct = useCallback(async (id) => {
+    const { error } = await deleteProduct(id)
     if (error) return { error }
-
-    const completedOrder = data || {
-      ...orderData,
-      items: itemsPayload,
-      order_items: itemsPayload
-    }
-
-    setLastOrder(completedOrder)
-    setOrders(prev => [completedOrder, ...prev.filter(o => o.id !== completedOrder.id)])
-
-    clearCart()
-    return { data: completedOrder, error: null }
-  }, [cart, processing, paymentMethod, orderType, cashGiven, totalAmount, subtotal, discountPct, discountAmount, dynamicVatRate, vatAmount, changeAmount, orderNotes, profile, clearCart])
-
-  const updateOrderStatus = useCallback(async (id, status) => {
-    return await updateOrderStatusService(id, status)
+    setProducts(prev => prev.filter(p => p.id !== id))
+    return { error: null }
   }, [])
 
-  const deleteOrder = async (orderId) => {
-    try {
-      const res = await deleteOrderService(orderId)
-      if (res.error) throw new Error(res.error)
+  const toggleAvailability = useCallback(async (id, isAvailable) => {
+    const { data, error } = await toggleProductAvailability(id, isAvailable)
+    if (error) return { error }
+    if (data) setProducts(prev => prev.map(p => p.id === id ? data : p))
+    return { error: null }
+  }, [])
 
-      setOrders((prev) => prev.filter((o) => o.id !== orderId))
-      return { success: true }
-    } catch (err) {
-      console.error('Delete order error:', err)
-      return { success: false, error: err.message }
-    }
+  const uploadImage = useCallback((file, productId) => {
+    return uploadProductImage(file, productId)
+  }, [])
+
+  // ── Derived ───────────────────────────────────────────────
+  const availableProducts = products.filter(p => p.is_available)
+
+  const getByCategory = useCallback((slug) => {
+    if (!slug || slug === 'all') return products
+    return products.filter(p => p.category_slug === slug)
+  }, [products])
+
+  const value = {
+    products,
+    availableProducts,
+    categories,
+    loading,
+    error,
+    addProduct,
+    editProduct,
+    removeProduct,
+    toggleAvailability,
+    uploadImage,
+    getByCategory,
+    reload: loadAll,
   }
 
-  const updateOrderItems = useCallback(async (orderId, newItems, newSubtotal, newTotal, newVatAmount = 0, newDiscountAmount = 0, extraUpdates = {}) => {
-    try {
-      const res = await updateOrderItemsService(
-        orderId,
-        newItems,
-        newSubtotal,
-        newTotal,
-        newVatAmount,
-        newDiscountAmount,
-        extraUpdates
-      )
-
-      if (res.error) throw new Error(res.error)
-
-      const fullUpdatedOrder = res.data
-
-      setOrders(prev => prev.map(o => o.id === orderId ? fullUpdatedOrder : o))
-      if (lastOrder && lastOrder.id === orderId) {
-        setLastOrder(fullUpdatedOrder)
-      }
-
-      return { data: fullUpdatedOrder, error: null }
-    } catch (err) {
-      console.error('Error updating order items:', err)
-      return { error: err.message || 'Failed to update order items' }
-    }
-  }, [lastOrder])
-
-  const value = useMemo(() => ({
-    cart, addToCart, removeFromCart, updateQty, clearCart,
-    paymentMethod, setPaymentMethod,
-    orderType, setOrderType,
-    discountPct, setDiscountPct,
-    orderNotes, setOrderNotes,
-    cashGiven, setCashGiven,
-    subtotal, discountAmount, vatAmount, totalAmount, changeAmount, cartCount,
-    orders, todaySummary, loading, processing, lastOrder,
-    vatRate: dynamicVatRate,
-    setVatRate: setDynamicVatRate,
-    processPayment,
-    reload: loadOrders,
-    updateOrderStatus,
-    deleteOrder,
-    updateOrderItems,
-  }), [
-    cart, addToCart, removeFromCart, updateQty, clearCart,
-    paymentMethod, setPaymentMethod,
-    orderType, setOrderType,
-    discountPct, setDiscountPct,
-    orderNotes, setOrderNotes,
-    cashGiven, setCashGiven,
-    subtotal, discountAmount, vatAmount, totalAmount, changeAmount, cartCount,
-    orders, todaySummary, loading, processing, lastOrder,
-    dynamicVatRate, processPayment, loadOrders, updateOrderStatus,
-    deleteOrder, updateOrderItems
-  ])
-
-  return <OrdersContext.Provider value={value}>{children}</OrdersContext.Provider>
+  return <ProductsContext.Provider value={value}>{children}</ProductsContext.Provider>
 }
 
-export function useOrders() {
-  const ctx = useContext(OrdersContext)
-  if (!ctx) throw new Error('useOrders must be used inside <OrdersProvider>')
+export function useProducts() {
+  const ctx = useContext(ProductsContext)
+  if (!ctx) throw new Error('useProducts must be used inside <ProductsProvider>')
   return ctx
 }
