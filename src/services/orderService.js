@@ -86,8 +86,10 @@ export async function createOrder(orderData, items) {
         updatePayload = { current_stock: newStock, number_of_packets: newPackets }
       } else if (product.category_slug === 'desserts') {
         let deductAmount = itemQty
-        if (product.stock_unit === 'gram') {
+        if (product.stock_unit === 'kilogram') {
           deductAmount = itemQty * 1000
+        } else if (product.stock_unit === 'gram') {
+          deductAmount = itemQty
         }
         const currentW = Number(product.current_weight || 0)
         const newWeight = Math.max(0, currentW - deductAmount)
@@ -234,8 +236,10 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
           updatePayload = { current_stock: newStock, number_of_packets: newPackets }
         } else if (product.category_slug === 'desserts') {
           let diffAmount = qtyDiff
-          if (product.stock_unit === 'gram') {
+          if (product.stock_unit === 'kilogram') {
             diffAmount = qtyDiff * 1000
+          } else if (product.stock_unit === 'gram') {
+            diffAmount = qtyDiff
           }
           const currentW = Number(product.current_weight || 0)
           const newWeight = Math.max(0, currentW - diffAmount)
@@ -274,8 +278,10 @@ export async function updateOrderItems(orderId, newItems, subtotal, totalAmount,
             updatePayload = { current_stock: newStock, number_of_packets: newPackets }
           } else if (product.category_slug === 'desserts') {
             let addAmount = oldQty
-            if (product.stock_unit === 'gram') {
+            if (product.stock_unit === 'kilogram') {
               addAmount = oldQty * 1000
+            } else if (product.stock_unit === 'gram') {
+              addAmount = oldQty
             }
             const currentW = Number(product.current_weight || 0)
             const newWeight = currentW + addAmount
