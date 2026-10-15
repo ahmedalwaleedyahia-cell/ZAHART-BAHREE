@@ -11,7 +11,6 @@ import Modal from '../components/ui/Modal'
 import ReceiptPreview from '../components/ui/ReceiptPreview.jsx'
 import KitchenReceipt from '../components/ui/KitchenReceipt.jsx'
 import Skeleton from '../components/ui/Skeleton.jsx'
-import { useReactToPrint } from 'react-to-print'
 import { getCategoryIcon } from '../utils/categoryIcon.js'
 import {
     UtensilsCrossed,
@@ -52,44 +51,61 @@ export default function PosPage({ showToast }) {
     const [successModal, setSuccessModal] = useState(false)
     const [receiptModal, setReceiptModal] = useState(false)
     const [failedImages, setFailedImages] = useState({})
-    const [printTarget, setPrintTarget] = useState('both') // 'both' | 'customer' | 'kitchen'
+
+    // خانات الاختيار المباشرة للطباعة
+    const [printCustomer, setPrintCustomer] = useState(true)
+    const [printKitchen, setPrintKitchen] = useState(true)
 
     const receiptRef = useRef(null)
-
     const receiptNum = (lastOrder?.invoice_number || lastOrder?.order_number || lastOrder?.id?.slice(0, 8) || '1').toString().replace(/^#?/, '')
 
-    const handlePrint = useReactToPrint({
-        contentRef: receiptRef,
-        documentTitle: `Receipt-${receiptNum}`,
-        removeAfterPrint: true,
-        pageStyle: `
-@page {
-    size: 80mm auto;
-    margin: 0;
-}
-html, body {
-    margin: 0 !important;
-    padding: 0 !important;
-    background: white !important;
-}
-body * {
-    visibility: hidden;
-}
-.print-area, .print-area * {
-    visibility: visible;
-}
-.print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm !important;
-}
-.page-break {
-    break-after: page;
-    page-break-after: always;
-}
-`,
-    });
+    // دالة الطباعة المباشرة عبر السيستم بدون نوافذ معاينة كروم (تعتمد على --kiosk-printing)
+    const handleSystemPrint = () => {
+        const printContent = receiptRef.current;
+        if (!printContent) return;
+
+        const printWindow = window.open('', '_blank', 'width=400,height=600');
+        if (!printWindow) {
+            showToast?.('Please allow popups for printing', 'error');
+            return;
+        }
+
+        printWindow.document.write(`
+            <!DOCTYPE html>
+            <html>
+                <head>
+                    <title>Print Receipt-${receiptNum}</title>
+                    <style>
+                        @page {
+                            size: 80mm auto;
+                            margin: 0;
+                        }
+                        body {
+                            margin: 0;
+                            padding: 0;
+                            font-family: 'Outfit', 'Courier New', monospace;
+                            background: #fff;
+                            color: #000;
+                        }
+                        .page-break {
+                            break-after: page;
+                            page-break-after: always;
+                        }
+                    </style>
+                </head>
+                <body>
+                    ${printContent.innerHTML}
+                    <script>
+                        window.onload = function() {
+                            window.print();
+                            window.close();
+                        };
+                    </script>
+                </body>
+            </html>
+        `);
+        printWindow.document.close();
+    };
 
     const filtered = useMemo(() => {
         if (!Array.isArray(availableProducts)) return []
@@ -486,7 +502,7 @@ body * {
                         )}
                         <div className="modal-actions" style={{ justifyContent: 'center', marginTop: 20 }}>
                             <button type="button" className="btn btn-ghost" onClick={() => { setReceiptModal(true); setSuccessModal(false) }} >
-                                <Printer size={16} /> Receipt
+                                <Printer size={16} /> Receipt Options
                             </button>
                             <button type="button" className="btn btn-gold" onClick={() => setSuccessModal(false)}>
                                 New Order
@@ -501,7 +517,7 @@ body * {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: '320px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <div className="modal-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span>Select Print Option</span>
+                                <span>Direct Print Selection</span>
                                 <span className="badge badge-gold" style={{ fontSize: '11px' }}>
                                     Order #{receiptNum}
                                 </span>
@@ -515,59 +531,54 @@ body * {
                             </button>
                         </div>
 
-                        {/* --- أزرار خيارات الطباعة المحددة --- */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '10px', margin: '10px 0' }}>
-                            <button
-                                type="button"
-                                className="btn btn-gold"
-                                onClick={() => {
-                                    setPrintTarget('both');
-                                    setTimeout(() => handlePrint(), 50);
-                                }}
-                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', cursor: 'pointer' }}
-                            >
-                                <Printer size={18} /> طباعة الفاتورتين معاً (عميل + مطبخ)
-                            </button>
+                        {/* --- خانات الاختيار (Checkboxes) المباشرة --- */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '14px', fontWeight: '600' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={printCustomer}
+                                    onChange={(e) => setPrintCustomer(e.target.checked)}
+                                    style={{ width: '18px', height: '18px', accentColor: 'var(--gold, #C9A96E)', cursor: 'pointer' }}
+                                />
+                                <span>📄 طباعة فاتورة العميل (Customer Receipt)</span>
+                            </label>
 
-                            <button
-                                type="button"
-                                className="btn"
-                                onClick={() => {
-                                    setPrintTarget('customer');
-                                    setTimeout(() => handlePrint(), 50);
-                                }}
-                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', background: '#2563eb', color: '#fff', cursor: 'pointer' }}
-                            >
-                                <Printer size={18} /> فاتورة العميل فقط
-                            </button>
-
-                            <button
-                                type="button"
-                                className="btn"
-                                onClick={() => {
-                                    setPrintTarget('kitchen');
-                                    setTimeout(() => handlePrint(), 50);
-                                }}
-                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', background: '#059669', color: '#fff', cursor: 'pointer' }}
-                            >
-                                <Printer size={18} /> نسخة المطبخ فقط
-                            </button>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '14px', fontWeight: '600' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={printKitchen}
+                                    onChange={(e) => setPrintKitchen(e.target.checked)}
+                                    style={{ width: '18px', height: '18px', accentColor: 'var(--gold, #C9A96E)', cursor: 'pointer' }}
+                                />
+                                <span>👨‍🍳 طباعة نسخة المطبخ (Kitchen Slip)</span>
+                            </label>
                         </div>
 
-                        {/* --- معاينة محتوى الطباعة --- */}
-                        <div style={{ maxHeight: '50vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px', border: '1px solid #e5e7eb', padding: '10px', borderRadius: '6px' }}>
+                        {/* زر الطباعة المباشر في السيستم */}
+                        <button
+                            type="button"
+                            className="btn btn-gold"
+                            onClick={handleSystemPrint}
+                            disabled={!printCustomer && !printKitchen}
+                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '15px', fontWeight: '700', cursor: 'pointer' }}
+                        >
+                            <Printer size={18} /> Print Now (طباعة مباشرة)
+                        </button>
+
+                        {/* --- محتوى الفواتير المخفي للطباعة أو المعاينة --- */}
+                        <div style={{ maxHeight: '40vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px', border: '1px solid #e5e7eb', padding: '10px', borderRadius: '6px' }}>
                             <div ref={receiptRef} className="print-area">
-                                {(printTarget === 'both' || printTarget === 'customer') && (
+                                {printCustomer && (
                                     <div>
                                         <ReceiptPreview order={lastOrder} settings={settings} />
                                     </div>
                                 )}
 
-                                {printTarget === 'both' && (
+                                {printCustomer && printKitchen && (
                                     <div className="page-break" style={{ height: '20px' }} />
                                 )}
 
-                                {(printTarget === 'both' || printTarget === 'kitchen') && (
+                                {printKitchen && (
                                     <div>
                                         <KitchenReceipt order={lastOrder} />
                                     </div>

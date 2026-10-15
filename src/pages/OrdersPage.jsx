@@ -1,4 +1,8 @@
-﻿import { useOrders } from '../context/OrdersContext.jsx'
+﻿// ============================================================
+// src/pages/OrdersPage.jsx
+// ============================================================
+
+import { useOrders } from '../context/OrdersContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useSettings } from '../context/SettingsContext.jsx'
 import { useProducts } from '../context/ProductsContext.jsx'
@@ -11,9 +15,7 @@ import Empty from '../components/ui/Empty.jsx'
 import ReceiptPreview from '../components/ui/ReceiptPreview.jsx'
 import KitchenReceipt from '../components/ui/KitchenReceipt.jsx'
 import { ClipboardList, Printer, Search, Utensils, Pencil, Trash2 } from 'lucide-react'
-import { useReactToPrint } from 'react-to-print'
 
-// دالة استخراج اسم المنتج لضمان قراءة الاسم بغض النظر عن مصدره
 function getItemName(item) {
   if (!item) return ''
   if (item.products) {
@@ -34,42 +36,60 @@ export default function OrdersPage({ showToast }) {
   const [isDeleting, setIsDeleting] = useState(false)
   const [search, setSearch] = useState('')
 
-  const printContainerRef = useRef(null)
+  // خانات الاختيار للطباعة في الأرشيف
+  const [printCustomer, setPrintCustomer] = useState(true)
+  const [printKitchen, setPrintKitchen] = useState(true)
 
+  const printContainerRef = useRef(null)
   const receiptNum = receiptOrder?.invoice_number || receiptOrder?.order_number || receiptOrder?.id?.slice(0, 8) || '1'
 
-  const handlePrint = useReactToPrint({
-    contentRef: printContainerRef,
-    documentTitle: `Receipt-${receiptNum}`,
-    removeAfterPrint: true,
-    pageStyle: `
-@page {
-    size: 80mm auto;
-    margin: 0;
-}
-html, body {
-    margin: 0 !important;
-    padding: 0 !important;
-    background: white !important;
-}
-body * {
-    visibility: hidden;
-}
-.print-area, .print-area * {
-    visibility: visible;
-}
-.print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm !important;
-}
-.page-break {
-    break-after: page;
-    page-break-after: always;
-}
-`
-  })
+  // دالة الطباعة المباشرة في الأرشيف
+  const handleSystemPrint = () => {
+    const printContent = printContainerRef.current;
+    if (!printContent) return;
+
+    const printWindow = window.open('', '_blank', 'width=400,height=600');
+    if (!printWindow) {
+      showToast?.('Please allow popups for printing', 'error');
+      return;
+    }
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+          <head>
+              <title>Receipt-${receiptNum}</title>
+              <style>
+                  @page {
+                      size: 80mm auto;
+                      margin: 0;
+                  }
+                  body {
+                      margin: 0;
+                      padding: 0;
+                      font-family: 'Outfit', 'Courier New', monospace;
+                      background: #fff;
+                      color: #000;
+                  }
+                  .page-break {
+                      break-after: page;
+                      page-break-after: always;
+                  }
+              </style>
+          </head>
+          <body>
+              ${printContent.innerHTML}
+              <script>
+                  window.onload = function() {
+                      window.print();
+                      window.close();
+                  };
+              </script>
+          </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
 
   async function confirmDeleteOrder() {
     if (!deletingOrder) return
@@ -95,9 +115,7 @@ body * {
     const vatAmount = Number(targetOrder.vat_amount || 0)
     const discountAmount = Number(targetOrder.discount_amount || 0)
 
-    const extraUpdates = {
-      payment_method: newMethod
-    }
+    const extraUpdates = { payment_method: newMethod }
 
     const result = await updateOrderItems(
       orderId,
@@ -199,10 +217,7 @@ body * {
                     const displayInv = (o.invoice_number || o.order_number || o.id?.slice(0, 8) || '0').toString().replace(/^#?/, '')
                     const itemList = Array.isArray(o.items) && o.items.length > 0 ? o.items : (o.order_items || [])
                     return (
-                      <tr
-                        key={o.id}
-                        className={o.status === 'cancelled' ? 'row-cancelled' : ''}
-                      >
+                      <tr key={o.id} className={o.status === 'cancelled' ? 'row-cancelled' : ''}>
                         <td>
                           <span className="order-num">
                             INV-{displayInv.padStart(5, '0')}
@@ -304,128 +319,100 @@ body * {
           )
       }
 
-      {/* --- نافذة تأكيد حذف الطلب --- */}
+      {/* --- نافذة تأكيد الحذف --- */}
       {deletingOrder && (
         <Modal onClose={() => setDeletingOrder(null)}>
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            padding: '10px 10px 5px',
-            fontFamily: 'inherit',
-            direction: 'rtl'
-          }}>
-            <div style={{
-              width: '54px',
-              height: '54px',
-              borderRadius: '10px',
-              backgroundColor: '#fef2f2',
-              border: '1px solid #fee2e2',
-              color: '#ef4444',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '16px'
-            }}>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                <line x1="12" y1="2" x2="12" y2="12" />
-              </svg>
-            </div>
-
-            <h3 style={{ margin: '0 0 8px 0', fontSize: '18px', fontWeight: '800', color: '#111827' }}>
-              حذف الطلب؟
-            </h3>
-
-            <p style={{ color: '#6b7280', fontSize: '13px', margin: '0 0 24px 0', lineHeight: '1.6' }}>
-              هل أنت تأكد أنك تريد حذف الطلب <strong style={{ color: '#111827' }}>INV-{String(deletingOrder.invoice_number || deletingOrder.order_number || 0).padStart(5, '0')}</strong> من النظام؟
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '10px 10px 5px', direction: 'rtl' }}>
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '18px', fontWeight: '800' }}>حذف الطلب؟</h3>
+            <p style={{ color: '#6b7280', fontSize: '13px', margin: '0 0 24px 0' }}>
+              هل أنت تأكد أنك تريد حذف الطلب INV-{String(deletingOrder.invoice_number || deletingOrder.order_number || 0).padStart(5, '0')}؟
             </p>
-
             <div style={{ display: 'flex', gap: '12px', width: '100%', justifyContent: 'center' }}>
               <button
                 type="button"
                 onClick={confirmDeleteOrder}
                 disabled={isDeleting}
-                style={{
-                  flex: 1,
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  border: '1px solid #fecaca',
-                  backgroundColor: '#fef2f2',
-                  color: '#dc2626',
-                  fontSize: '13px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px'
-                }}
+                style={{ flex: 1, padding: '9px 16px', borderRadius: '8px', border: '1px solid #fecaca', backgroundColor: '#fef2f2', color: '#dc2626', fontWeight: '700', cursor: 'pointer' }}
               >
                 تأكيد الحذف
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                  <line x1="12" y1="2" x2="12" y2="12" />
-                </svg>
               </button>
-
               <button
                 type="button"
                 onClick={() => setDeletingOrder(null)}
                 disabled={isDeleting}
-                style={{
-                  flex: 1,
-                  padding: '9px 16px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: 'transparent',
-                  color: '#4b5563',
-                  fontSize: '13px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px'
-                }}
+                style={{ flex: 1, padding: '9px 16px', borderRadius: '8px', border: 'none', backgroundColor: 'transparent', color: '#4b5563', cursor: 'pointer' }}
               >
-                إلغاء ✕
+                إلغاء
               </button>
             </div>
           </div>
         </Modal>
       )}
 
+      {/* --- نافذة طباعة الأرشيف مع خانات الاختيار --- */}
       {receiptOrder && (
         <Modal onClose={() => setReceiptOrder(null)}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-            <div className="modal-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>Receipt #{receiptNum}</span>
-              <span className="badge badge-gold" style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Utensils size={12} /> Includes Kitchen Copy
-              </span>
-            </div>
-            <button
-              className="btn btn-gold btn-sm"
-              onClick={handlePrint}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Printer size={13} strokeWidth={2} />
-              Print Both Slips
-            </button>
-          </div>
-
-          <div style={{ maxHeight: '70vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px' }}>
-            <div ref={printContainerRef} className="print-area">
-              <div>
-                <ReceiptPreview order={receiptOrder} settings={settings} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: '320px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="modal-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>Receipt #{receiptNum}</span>
+                <span className="badge badge-gold" style={{ fontSize: '11px' }}>
+                  Archive Print
+                </span>
               </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptOrder(null)}>✕</button>
+            </div>
 
-              <div className="page-break" style={{ height: '20px' }} />
+            {/* --- خانات الاختيار (Checkboxes) لطباعة الأرشيف --- */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '14px', fontWeight: '600' }}>
+                <input
+                  type="checkbox"
+                  checked={printCustomer}
+                  onChange={(e) => setPrintCustomer(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--gold, #C9A96E)', cursor: 'pointer' }}
+                />
+                <span>📄 طباعة فاتورة العميل (Customer Receipt)</span>
+              </label>
 
-              <div>
-                <KitchenReceipt order={receiptOrder} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '14px', fontWeight: '600' }}>
+                <input
+                  type="checkbox"
+                  checked={printKitchen}
+                  onChange={(e) => setPrintKitchen(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--gold, #C9A96E)', cursor: 'pointer' }}
+                />
+                <span>👨‍🍳 طباعة نسخة المطبخ (Kitchen Slip)</span>
+              </label>
+            </div>
+
+            <button
+              className="btn btn-gold"
+              onClick={handleSystemPrint}
+              disabled={!printCustomer && !printKitchen}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '15px', fontWeight: '700', cursor: 'pointer' }}
+            >
+              <Printer size={16} strokeWidth={2} />
+              Print Now (طباعة مباشرة)
+            </button>
+
+            <div style={{ maxHeight: '40vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px', border: '1px solid #e5e7eb', padding: '10px', borderRadius: '6px' }}>
+              <div ref={printContainerRef} className="print-area">
+                {printCustomer && (
+                  <div>
+                    <ReceiptPreview order={receiptOrder} settings={settings} />
+                  </div>
+                )}
+
+                {printCustomer && printKitchen && (
+                  <div className="page-break" style={{ height: '20px' }} />
+                )}
+
+                {printKitchen && (
+                  <div>
+                    <KitchenReceipt order={receiptOrder} />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -439,9 +426,7 @@ body * {
           onClose={() => setEditingOrder(null)}
           showToast={showToast}
           onOrderUpdated={() => {
-            if (typeof reload === 'function') {
-              reload()
-            }
+            if (typeof reload === 'function') reload()
           }}
         />
       )}
