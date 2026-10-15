@@ -52,6 +52,7 @@ export default function PosPage({ showToast }) {
     const [successModal, setSuccessModal] = useState(false)
     const [receiptModal, setReceiptModal] = useState(false)
     const [failedImages, setFailedImages] = useState({})
+    const [printTarget, setPrintTarget] = useState('both') // 'both' | 'customer' | 'kitchen'
 
     const receiptRef = useRef(null)
 
@@ -497,28 +498,80 @@ body * {
 
             {receiptModal && lastOrder && (
                 <Modal onClose={() => setReceiptModal(false)}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }} >
-                        <div className="modal-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '8px' }} >
-                            <span>Receipt Preview</span>
-                            <span className="badge badge-gold" style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <Utensils size={12} /> Includes Kitchen Copy
-                            </span>
-                        </div>
-                        <button type="button" className="btn btn-gold btn-sm" onClick={handlePrint} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Printer size={16} /> Print Both Slips
-                        </button>
-                    </div>
-
-                    <div style={{ maxHeight: '70vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px' }}>
-                        <div ref={receiptRef} className="print-area">
-                            <div>
-                                <ReceiptPreview order={lastOrder} settings={settings} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: '320px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div className="modal-title" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span>Select Print Option</span>
+                                <span className="badge badge-gold" style={{ fontSize: '11px' }}>
+                                    Order #{receiptNum}
+                                </span>
                             </div>
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => setReceiptModal(false)}
+                            >
+                                ✕
+                            </button>
+                        </div>
 
-                            <div className="page-break" style={{ height: '20px' }} />
+                        {/* --- أزرار خيارات الطباعة المحددة --- */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '10px', margin: '10px 0' }}>
+                            <button
+                                type="button"
+                                className="btn btn-gold"
+                                onClick={() => {
+                                    setPrintTarget('both');
+                                    setTimeout(() => handlePrint(), 50);
+                                }}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', cursor: 'pointer' }}
+                            >
+                                <Printer size={18} /> طباعة الفاتورتين معاً (عميل + مطبخ)
+                            </button>
 
-                            <div>
-                                <KitchenReceipt order={lastOrder} />
+                            <button
+                                type="button"
+                                className="btn"
+                                onClick={() => {
+                                    setPrintTarget('customer');
+                                    setTimeout(() => handlePrint(), 50);
+                                }}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', background: '#2563eb', color: '#fff', cursor: 'pointer' }}
+                            >
+                                <Printer size={18} /> فاتورة العميل فقط
+                            </button>
+
+                            <button
+                                type="button"
+                                className="btn"
+                                onClick={() => {
+                                    setPrintTarget('kitchen');
+                                    setTimeout(() => handlePrint(), 50);
+                                }}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px', fontSize: '14px', background: '#059669', color: '#fff', cursor: 'pointer' }}
+                            >
+                                <Printer size={18} /> نسخة المطبخ فقط
+                            </button>
+                        </div>
+
+                        {/* --- معاينة محتوى الطباعة --- */}
+                        <div style={{ maxHeight: '50vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', paddingRight: '4px', border: '1px solid #e5e7eb', padding: '10px', borderRadius: '6px' }}>
+                            <div ref={receiptRef} className="print-area">
+                                {(printTarget === 'both' || printTarget === 'customer') && (
+                                    <div>
+                                        <ReceiptPreview order={lastOrder} settings={settings} />
+                                    </div>
+                                )}
+
+                                {printTarget === 'both' && (
+                                    <div className="page-break" style={{ height: '20px' }} />
+                                )}
+
+                                {(printTarget === 'both' || printTarget === 'kitchen') && (
+                                    <div>
+                                        <KitchenReceipt order={lastOrder} />
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
