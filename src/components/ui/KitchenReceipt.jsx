@@ -5,7 +5,7 @@ import { Utensils } from 'lucide-react'
 const KitchenReceipt = forwardRef(({ order }, ref) => {
     if (!order) return null
 
-    const items = Array.isArray(order.items) ? order.items : []
+    const items = Array.isArray(order.items) ? order.items : order.order_items || []
     const pm = (order.payment_method || order.payment || '').toLowerCase()
     const paymentMethodDisplay =
         pm === 'cash' ? 'Cash' :
@@ -32,8 +32,8 @@ const KitchenReceipt = forwardRef(({ order }, ref) => {
                 lineHeight: '1.4'
             }}
         >
-            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '18px', marginBottom: '6px', borderBottom: '2px solid #000', paddingBottom: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                <Utensils size={18} /> KITCHEN ORDER / أمر مطبخ
+            <div style={{ textAlign: 'center', fontWeight: '900', fontSize: '16px', marginBottom: '6px', borderBottom: '2px solid #000', paddingBottom: '4px' }}>
+                KITCHEN ORDER / أمر مطبخ
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: '800', margin: '6px 0' }}>
@@ -49,15 +49,16 @@ const KitchenReceipt = forwardRef(({ order }, ref) => {
                 <div style={{ fontWeight: '800', marginBottom: '6px', fontSize: '13px' }}>ITEMS / الأصناف:</div>
                 {items.map((item, idx) => {
                     const qty = Number(item.quantity || item.qty || 1)
-                    const nameAr = item.product_name_ar || item.name_ar
-                    const nameEn = item.product_name || item.name
+                    const nameAr = item.product_name_ar || item.name_ar || item.product_name || item.name || ''
+                    const nameEn = item.product_name_en || item.product_name || item.name || ''
+
                     return (
-                        <div key={item.id || idx} style={{ marginBottom: '6px', fontSize: '15px', fontWeight: '800' }}>
+                        <div key={item.id || idx} style={{ marginBottom: '8px', fontSize: '14px', fontWeight: '800' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                <span>{qty} × {nameAr || nameEn}</span>
+                                <span>{qty} × {nameAr}</span>
                             </div>
-                            {nameAr && nameEn && (
-                                <div style={{ fontSize: '11px', fontWeight: 'normal', color: '#444', paddingLeft: '14px' }}>
+                            {nameEn && nameEn !== nameAr && (
+                                <div style={{ fontSize: '11px', fontWeight: 'normal', color: '#333', paddingLeft: '14px' }}>
                                     {nameEn}
                                 </div>
                             )}
@@ -80,7 +81,7 @@ const KitchenReceipt = forwardRef(({ order }, ref) => {
                 <span style={{ fontWeight: '800', color: pm === 'unpaid' ? '#dc2626' : '#000' }}>{paymentMethodDisplay}</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', fontWeight: '900', borderTop: '2px solid #000', paddingTop: '6px', marginTop: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: '900', borderTop: '2px solid #000', paddingTop: '6px', marginTop: '6px' }}>
                 <span>TOTAL:</span>
                 <span>AED {fmtNum(totalAmount)}</span>
             </div>

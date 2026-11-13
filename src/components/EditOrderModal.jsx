@@ -1,4 +1,8 @@
-﻿import { useState, useMemo, useEffect } from 'react'
+﻿// ============================================================
+// src/components/EditOrderModal.jsx
+// ============================================================
+
+import { useState, useMemo, useEffect } from 'react'
 import { useOrders } from '../context/OrdersContext.jsx'
 import { useProducts } from '../context/ProductsContext.jsx'
 import { Trash2, Plus, Minus, PackagePlus, X, Calendar, CreditCard, MessageSquare, Utensils, ShoppingBag, Truck } from 'lucide-react'
@@ -170,6 +174,13 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
       if (!confirm('Order has no items. Save empty order?')) return
     }
 
+    // التحقق من أن المبلغ النقدي المدفوع كافٍ عند اختيار الكاش
+    const numericCash = parseFloat(cashGiven) || 0
+    if (paymentMethod === 'cash' && numericCash < total) {
+      showToast?.('Cash amount is less than total bill.', 'error')
+      return
+    }
+
     setSaving(true)
     try {
       const normalizedItems = items.map(item => {
@@ -196,7 +207,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
         invoice_number: invoiceNumber.trim() || undefined,
         order_type: orderType,
         payment_method: paymentMethod,
-        cash_given: paymentMethod === 'cash' ? (numericCashGiven || null) : null,
+        cash_given: paymentMethod === 'cash' ? (numericCash || null) : null,
         change_amount: paymentMethod === 'cash' ? (changeAmount || null) : null,
         notes: notes.trim() || null,
         created_at: updatedCreatedAt
@@ -230,7 +241,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
         total: total,
         order_type: orderType,
         payment_method: paymentMethod,
-        cash_given: paymentMethod === 'cash' ? numericCashGiven : null,
+        cash_given: paymentMethod === 'cash' ? numericCash : null,
         change_amount: paymentMethod === 'cash' ? changeAmount : null,
         notes: notes.trim() || null,
         created_at: updatedCreatedAt
