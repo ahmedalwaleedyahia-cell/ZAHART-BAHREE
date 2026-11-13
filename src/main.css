@@ -36,6 +36,13 @@
   --blue: #3b82f6;
   --blue-bg: rgba(59, 130, 246, 0.1);
   --blue-bd: rgba(59, 130, 246, 0.25);
+
+  /* تم تصحيح مكان تعريف متغيرات الانحناء هنا بالأسفل بشكل صحيح */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 9999px;
 }
 
 /* 2. الوضع الداكن (يتم تفعيله عبر كلاس dark أو data-theme) */
@@ -3524,23 +3531,47 @@ body,
 }
 
 /* ══════════════════════════════════════════════════════════════
-   34. PRINT
+   34. PRINT (التنسيق الصحيح والنهائي للطباعة والإيصالات)
    ══════════════════════════════════════════════════════════════ */
 @media print {
 
   html,
   body {
     width: 80mm !important;
+    height: auto !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
   }
 
-  #receipt {
+  /* إخفاء عناصر واجهة النظام بالكامل عند الطباعة وترك الفاتورة وحدها */
+  .app-root>*:not(.receipt-modal-container),
+  .sidebar,
+  .topbar,
+  .modal-overlay:not(:has(#receipt)),
+  button,
+  nav {
+    display: none !important;
+  }
+
+  #receipt,
+  #kitchen-receipt,
+  .receipt {
+    display: block !important;
     width: 80mm !important;
+    max-width: 80mm !important;
     min-height: auto !important;
-    overflow: visible !important;
+    margin: 0 auto !important;
+    padding: 3mm !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
   }
-
 }
 
 /* ══════════════════════════════════════════════════════════════

@@ -75,20 +75,16 @@ function normalizeCategory(category) {
 
 const getLocalDateString = (dateInput) => {
   if (!dateInput) return ''
-  const d = typeof dateInput === 'string' && dateInput.includes('T')
-    ? new Date(dateInput)
-    : new Date(dateInput)
-
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    return dateInput.trim()
+  }
+  const d = new Date(dateInput)
   if (isNaN(d.getTime())) return ''
 
   const year = d.getFullYear()
   const month = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
-}
-
-const formatDate = (date) => {
-  return getLocalDateString(date)
 }
 
 export default function AnalyticsPage() {
@@ -119,7 +115,7 @@ export default function AnalyticsPage() {
   // ----------------------------------------------------------
 
   const { availableProducts } = useProducts()
-  const { orders } = useOrders()
+  const { orders, loading: ordersLoading, reload } = useOrders()
 
   // ==========================================================
   // PRODUCT CATEGORY MAP
@@ -163,6 +159,7 @@ export default function AnalyticsPage() {
     }
 
     setDateRange({ dateFrom, dateTo })
+    reload?.({ dateFrom, dateTo })
   }
 
   // ==========================================================
@@ -411,6 +408,7 @@ export default function AnalyticsPage() {
   )
 
   const hasPaymentData = cashRev > 0 || visaRev > 0
+  const isBusy = loading || ordersLoading
 
   return (
     <div className="scroll-view">
@@ -497,8 +495,10 @@ export default function AnalyticsPage() {
             type="date"
             value={dateRange.dateFrom || ''}
             onChange={(e) => {
+              const newFrom = e.target.value
               setActivePreset('custom')
-              setDateRange(prev => ({ ...prev, dateFrom: e.target.value }))
+              setDateRange(prev => ({ ...prev, dateFrom: newFrom }))
+              reload?.({ dateFrom: newFrom, dateTo: dateRange.dateTo })
             }}
             style={{ background: 'var(--surf1, #ffffff)', color: 'var(--txt1, #000000)', border: '1px solid var(--bdr, #ccc)', borderRadius: 6, padding: '4px 8px' }}
           />
@@ -508,15 +508,17 @@ export default function AnalyticsPage() {
             value={dateRange.dateTo || ''}
             min={dateRange.dateFrom || undefined}
             onChange={(e) => {
+              const newTo = e.target.value
               setActivePreset('custom')
-              setDateRange(prev => ({ ...prev, dateTo: e.target.value }))
+              setDateRange(prev => ({ ...prev, dateTo: newTo }))
+              reload?.({ dateFrom: dateRange.dateFrom, dateTo: newTo })
             }}
             style={{ background: 'var(--surf1, #ffffff)', color: 'var(--txt1, #000000)', border: '1px solid var(--bdr, #ccc)', borderRadius: 6, padding: '4px 8px' }}
           />
         </div>
       </div>
 
-      <UnifiedStatCards cards={unifiedAnalyticsCards} loading={loading} />
+      <UnifiedStatCards cards={unifiedAnalyticsCards} loading={isBusy} />
 
       <div className="two-col" style={{ marginBottom: 14 }}>
         <div className="card">
@@ -526,7 +528,7 @@ export default function AnalyticsPage() {
               Category Revenue
             </span>
           </div>
-          {loading ? <Skeleton rows={3} /> : catDonutData.length === 0 ? (
+          {isBusy ? <Skeleton rows={3} /> : catDonutData.length === 0 ? (
             <Empty icon={<PieChart size={32} />} text="No category data" />
           ) : (
             <DonutChart data={catDonutData} />
@@ -540,7 +542,7 @@ export default function AnalyticsPage() {
               Payment Split
             </span>
           </div>
-          {loading ? <Skeleton rows={3} /> : !hasPaymentData ? (
+          {isBusy ? <Skeleton rows={3} /> : !hasPaymentData ? (
             <Empty icon={<CreditCard size={32} />} text="No payment data" />
           ) : (
             <PaymentSplit cash={cashRev} visa={visaRev} />
@@ -555,7 +557,7 @@ export default function AnalyticsPage() {
             Revenue by Hour
           </span>
         </div>
-        {loading ? <Skeleton rows={3} /> : (
+        {isBusy ? <Skeleton rows={3} /> : (
           <BarChart data={hourlyChartData} height={200} color="#3B82F6" />
         )}
       </div>
@@ -567,7 +569,7 @@ export default function AnalyticsPage() {
             Daily Revenue Trend
           </span>
         </div>
-        {loading ? <Skeleton rows={3} /> : (
+        {isBusy ? <Skeleton rows={3} /> : (
           <BarChart data={trendData} height={200} color="#C9A96E" />
         )}
       </div>

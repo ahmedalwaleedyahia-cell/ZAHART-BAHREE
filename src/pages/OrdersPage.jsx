@@ -14,7 +14,7 @@ import Modal from '../components/ui/Modal.jsx'
 import Empty from '../components/ui/Empty.jsx'
 import ReceiptPreview from '../components/ui/ReceiptPreview.jsx'
 import KitchenReceipt from '../components/ui/KitchenReceipt.jsx'
-import { ClipboardList, Printer, Search, Utensils, Pencil, Trash2 } from 'lucide-react'
+import { ClipboardList, Printer, Search, Pencil, Trash2 } from 'lucide-react'
 
 function getItemName(item) {
   if (!item) return ''
@@ -158,9 +158,12 @@ export default function OrdersPage({ showToast }) {
           <div className="page-title">Order History</div>
           <div className="page-sub">All processed orders — real-time</div>
         </div>
-        <span className="badge badge-gold">{filteredOrders.length} orders</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span className="badge badge-gold">{filteredOrders.length} orders</span>
+        </div>
       </div>
 
+      {/* شريط البحث فقط بدون فلاتر تواريخ */}
       <div style={{ marginBottom: '20px' }}>
         <div className="search-wrapper" style={{ width: '100%', position: 'relative' }}>
           <Search size={18} className="search-icon" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--txt3)' }} />

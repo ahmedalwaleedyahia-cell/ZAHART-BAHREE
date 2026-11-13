@@ -11,10 +11,10 @@ import '../styles/unified-cards.css'
 // دالة توحيد تحويل التاريخ للتوقيت المحلي للجهاز YYYY-MM-DD
 const getLocalDateString = (dateInput) => {
     if (!dateInput) return ''
-    const d = typeof dateInput === 'string' && dateInput.includes('T')
-        ? new Date(dateInput)
-        : new Date(dateInput)
-
+    if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+        return dateInput.trim()
+    }
+    const d = new Date(dateInput)
     if (isNaN(d.getTime())) return ''
 
     const year = d.getFullYear()
@@ -24,7 +24,7 @@ const getLocalDateString = (dateInput) => {
 }
 
 export default function DailyReportsPage() {
-    const { orders, loading: ordersLoading } = useOrders()
+    const { orders, loading: ordersLoading, reload } = useOrders()
     const { availableProducts, loading: productsLoading } = useProducts()
 
     const loading = ordersLoading || productsLoading
@@ -158,6 +158,7 @@ export default function DailyReportsPage() {
     const handleFilterChange = ({ dateFrom, dateTo }) => {
         setStartDate(dateFrom)
         setEndDate(dateTo)
+        reload?.({ dateFrom, dateTo })
     }
 
     if (loading) {
@@ -329,7 +330,7 @@ export default function DailyReportsPage() {
                                             </td>
                                             <td>
                                                 <span className={`badge ${isUnpaid ? 'badge-red' : isVisa ? 'badge-blue' : 'badge-green'}`}>
-                                                    {isUnpaid ? <AlertCircle size5={11} /> : <CheckCircle size={11} />}
+                                                    {isUnpaid ? <AlertCircle size={11} /> : <CheckCircle size={11} />}
                                                     {methodStr.toUpperCase()}
                                                 </span>
                                             </td>

@@ -18,6 +18,9 @@ import '../styles/unified-cards.css'
 // دالة توحيد التاريخ للتوقيت المحلي YYYY-MM-DD
 const getLocalDateString = (dateInput) => {
   if (!dateInput) return ''
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    return dateInput.trim()
+  }
   const d = new Date(dateInput)
   if (isNaN(d.getTime())) return ''
   const year = d.getFullYear()
@@ -35,7 +38,7 @@ export default function FinancePage({ showToast }) {
 }
 
 function FinancePageContent({ showToast }) {
-  const { orders } = useOrders()
+  const { orders, reload: reloadOrders } = useOrders()
   const [activeTab, setActiveTab] = useState('overview')
   const [summary, setSummary] = useState(null)
   const [summaryLoading, setSummaryLoading] = useState(true)
@@ -201,7 +204,11 @@ function FinancePageContent({ showToast }) {
           <input
             type="date"
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={(e) => {
+              const newFrom = e.target.value
+              setDateFrom(newFrom)
+              reloadOrders?.({ dateFrom: newFrom, dateTo })
+            }}
             style={{
               background: 'var(--surf3)',
               color: 'var(--txt1)',
@@ -219,7 +226,12 @@ function FinancePageContent({ showToast }) {
           <input
             type="date"
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            min={dateFrom || undefined}
+            onChange={(e) => {
+              const newTo = e.target.value
+              setDateTo(newTo)
+              reloadOrders?.({ dateFrom, dateTo: newTo })
+            }}
             style={{
               background: 'var(--surf3)',
               color: 'var(--txt1)',

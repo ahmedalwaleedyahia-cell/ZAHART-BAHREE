@@ -30,10 +30,10 @@ import '../styles/unified-cards.css'
 
 const getLocalDateString = (dateInput) => {
   if (!dateInput) return ''
-  const d = typeof dateInput === 'string' && dateInput.includes('T')
-    ? new Date(dateInput)
-    : new Date(dateInput)
-
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    return dateInput.trim()
+  }
+  const d = new Date(dateInput)
   if (isNaN(d.getTime())) return ''
 
   const year = d.getFullYear()
@@ -48,7 +48,7 @@ async function safeCall(fn, ...args) {
 }
 
 export default function DashboardPage() {
-  const { orders, loading: globalLoading } = useOrders()
+  const { orders, loading: globalLoading, reload } = useOrders()
   const { products } = useProducts()
 
   const [dateFrom, setDateFrom] = useState(() => getLocalDateString(new Date()))
@@ -82,12 +82,17 @@ export default function DashboardPage() {
 
         if (!isActive) return
 
-        if (Array.isArray(bs?.data)) setBestSellers(bs.data)
-        if (Array.isArray(ds?.data)) setTimelineData(ds.data)
-        if (Array.isArray(ro?.data)) setRecentOrders(ro.data)
+        setBestSellers(Array.isArray(bs?.data) ? bs.data : [])
+        setTimelineData(Array.isArray(ds?.data) ? ds.data : [])
+        setRecentOrders(Array.isArray(ro?.data) ? ro.data.slice(0, 6) : [])
 
       } catch (err) {
         console.error('[Dashboard Error]', err)
+        if (isActive) {
+          setBestSellers([])
+          setTimelineData([])
+          setRecentOrders([])
+        }
       } finally {
         if (isActive) setChartsLoading(false)
       }
@@ -165,6 +170,7 @@ export default function DashboardPage() {
         onFilterChange={({ dateFrom: newFrom, dateTo: newTo }) => {
           setDateFrom(newFrom)
           setDateTo(newTo)
+          reload?.({ dateFrom: newFrom, dateTo: newTo })
         }}
       />
 

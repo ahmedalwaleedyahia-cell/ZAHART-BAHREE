@@ -1,6 +1,8 @@
 import { supabase, TABLES, VIEWS } from '../supabase/supabase.js'
 
+// تحديث نطاق UTC الصارم بإضافة Z لمنع انزياح التوقيت في Supabase
 const formatUtcRange = (dateFrom, dateTo) => {
+  if (!dateFrom && !dateTo) return { fromIso: null, toIso: null }
   const fromIso = dateFrom ? `${dateFrom}T00:00:00.000Z` : null
   const toIso = dateTo ? `${dateTo}T23:59:59.999Z` : null
   return { fromIso, toIso }
@@ -146,39 +148,58 @@ export async function createOrder(orderData, items) {
 }
 
 export async function fetchOrders({
-  limit = null,
-  offset = 0,
   status = null,
   cashierId = null,
   dateFrom = null,
   dateTo = null,
 } = {}) {
-  let query = supabase
-    .from(TABLES.ORDERS)
-    .select(`*, order_items(*)`)
-    .order('created_at', { ascending: false })
+  let allData = []
+  let pageSize = 1000
+  let page = 0
+  let hasMore = true
 
-  if (limit && typeof limit === 'number') {
-    query = query.range(offset, offset + limit - 1)
+  while (hasMore) {
+    let query = supabase
+      .from(TABLES.ORDERS)
+      .select(`*, order_items(*)`)
+      .order('created_at', { ascending: false })
+      .range(page * pageSize, (page + 1) * pageSize - 1)
+
+    // الالتزام التام بنطاق التاريخ المختار بدقة دون أي تجاهل أو تجاوز[cite: 13]
+    if (dateFrom) {
+      query = query.gte('created_at', `${dateFrom}T00:00:00`)
+    }
+    if (dateTo) {
+      query = query.lte('created_at', `${dateTo}T23:59:59`)
+    }
+
+    if (status) query = query.eq('status', status)
+    if (cashierId) query = query.eq('cashier_id', cashierId)
+
+    let { data, error } = await query
+
+    if (error) {
+      console.error('Error fetching orders batch:', error)
+      break
+    }
+
+    if (data && data.length > 0) {
+      allData = [...allData, ...data]
+      if (data.length < pageSize) {
+        hasMore = false
+      } else {
+        page++
+        if (page > 10) hasMore = false
+      }
+    } else {
+      hasMore = false
+    }
   }
 
-  if (status) query = query.eq('status', status)
-  if (cashierId) query = query.eq('cashier_id', cashierId)
+  // إذا لم توجد طلبات في هذا النطاق، نعيد مصفوفة فارغة تماماً ليظهر الصفر بشكل صحيح[cite: 13]
+  if (allData.length === 0) return { data: [], error: null }
 
-  const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
-  if (fromIso) query = query.gte('created_at', fromIso)
-  if (toIso) query = query.lte('created_at', toIso)
-
-  let { data, error } = await query
-
-  if (error) {
-    const fallback = await supabase.from(TABLES.ORDERS).select('*').order('created_at', { ascending: false })
-    data = fallback.data || []
-  }
-
-  if (!data || data.length === 0) return { data: [], error: null }
-
-  const normalizedData = data.map(order => {
+  const normalizedData = allData.map(order => {
     let finalItems = []
 
     if (Array.isArray(order.order_items) && order.order_items.length > 0) {
@@ -387,12 +408,15 @@ export async function fetchTodaySummary({ dateFrom = null, dateTo = null } = {})
     dateTo || new Date().toISOString().split('T')[0]
   )
 
-  const { data, error } = await supabase
+  let query = supabase
     .from(TABLES.ORDERS)
     .select('total_amount, vat_amount, status')
     .eq('status', 'completed')
-    .gte('created_at', fromIso)
-    .lte('created_at', toIso)
+
+  if (fromIso) query = query.gte('created_at', fromIso)
+  if (toIso) query = query.lte('created_at', toIso)
+
+  const { data, error } = await query
 
   if (error) return { data: null, error: error.message }
 
@@ -419,12 +443,15 @@ export async function fetchYearSummary({ dateFrom = null, dateTo = null } = {}) 
   const yearEnd = dateTo || `${now.getFullYear()}-12-31`
   const { fromIso, toIso } = formatUtcRange(yearStart, yearEnd)
 
-  const { data, error } = await supabase
+  let query = supabase
     .from(TABLES.ORDERS)
     .select(`total_amount, vat_amount, subtotal, discount_amount`)
     .eq('status', 'completed')
-    .gte('created_at', fromIso)
-    .lte('created_at', toIso)
+
+  if (fromIso) query = query.gte('created_at', fromIso)
+  if (toIso) query = query.lte('created_at', toIso)
+
+  const { data, error } = await query
 
   if (error) return { data: null, error: error.message }
 
@@ -443,37 +470,31 @@ export async function fetchYearSummary({ dateFrom = null, dateTo = null } = {}) 
 }
 
 export async function fetchBestSellers(limit = 5, { dateFrom = null, dateTo = null } = {}) {
-  if (dateFrom && dateTo) {
-    const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
-    const { data, error } = await supabase
-      .from(TABLES.ORDER_ITEMS)
-      .select('product_name, quantity, orders!inner(status, created_at)')
-      .eq('orders.status', 'completed')
-      .gte('orders.created_at', fromIso)
-      .lte('orders.created_at', toIso)
+  const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
 
-    if (error) return { data: [], error: error.message }
+  let query = supabase
+    .from(TABLES.ORDER_ITEMS)
+    .select('product_name, quantity, orders!inner(status, created_at)')
+    .eq('orders.status', 'completed')
 
-    const aggregation = {}
-      ; (data || []).forEach(item => {
-        aggregation[item.product_name] = (aggregation[item.product_name] || 0) + Number(item.quantity || 0)
-      })
+  if (fromIso) query = query.gte('orders.created_at', fromIso)
+  if (toIso) query = query.lte('orders.created_at', toIso)
 
-    const sorted = Object.entries(aggregation)
-      .map(([product_name, total_qty]) => ({ product_name, total_qty }))
-      .sort((a, b) => b.total_qty - a.total_qty)
-      .slice(0, limit)
-
-    return { data: sorted, error: null }
-  }
-
-  const { data, error } = await supabase
-    .from(VIEWS.BEST_SELLERS)
-    .select('*')
-    .limit(limit)
+  const { data, error } = await query
 
   if (error) return { data: [], error: error.message }
-  return { data, error: null }
+
+  const aggregation = {}
+    ; (data || []).forEach(item => {
+      aggregation[item.product_name] = (aggregation[item.product_name] || 0) + Number(item.quantity || 0)
+    })
+
+  const sorted = Object.entries(aggregation)
+    .map(([product_name, total_qty]) => ({ product_name, total_qty }))
+    .sort((a, b) => b.total_qty - a.total_qty)
+    .slice(0, limit)
+
+  return { data: sorted, error: null }
 }
 
 export async function fetchHourlySales({ dateFrom = null, dateTo = null } = {}) {
@@ -483,9 +504,8 @@ export async function fetchHourlySales({ dateFrom = null, dateTo = null } = {}) 
     .eq('status', 'completed')
 
   const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
-  if (fromIso && toIso) {
-    query = query.gte('created_at', fromIso).lte('created_at', toIso)
-  }
+  if (fromIso) query = query.gte('created_at', fromIso)
+  if (toIso) query = query.lte('created_at', toIso)
 
   const { data, error } = await query
   if (error) return { data: [], error: error.message }
@@ -523,9 +543,8 @@ export async function fetchCategoryBreakdown({ dateFrom = null, dateTo = null } 
     .eq('orders.status', 'completed')
 
   const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
-  if (fromIso && toIso) {
-    query = query.gte('orders.created_at', fromIso).lte('orders.created_at', toIso)
-  }
+  if (fromIso) query = query.gte('orders.created_at', fromIso)
+  if (toIso) query = query.lte('orders.created_at', toIso)
 
   const { data, error } = await query
   if (error) return { data: [], error: error.message }

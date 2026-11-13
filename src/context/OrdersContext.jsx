@@ -33,18 +33,35 @@ export function OrdersProvider({ children }) {
 
   const channelRef = useRef(null)
 
+  // دالة تحميل الطلبات مع تفريغ الذاكرة فوراً إذا كانت النتيجة فارغة للنطاق المختار
   const loadOrders = useCallback(async (options = {}) => {
     setLoading(true)
     const [ordersResult, summaryResult] = await Promise.all([
-      fetchOrders({ limit: 1000, ...options }),
-      fetchTodaySummary(),
+      fetchOrders({ ...options }),
+      fetchTodaySummary(options),
     ])
-    if (!ordersResult?.error && ordersResult?.data) setOrders(ordersResult.data)
-    if (!summaryResult?.error && summaryResult?.data) setTodaySummary(summaryResult.data)
+
+    // تحديث مصفوفة الطلبات بالقيمة الجديدة (ستكون فارغة تماماً إذا كان النطاق فارغاً)
+    if (!ordersResult?.error) {
+      setOrders(ordersResult?.data || [])
+    } else {
+      setOrders([])
+    }
+
+    if (!summaryResult?.error && summaryResult?.data) {
+      setTodaySummary(summaryResult.data)
+    } else {
+      setTodaySummary(null)
+    }
+
     setLoading(false)
   }, [])
 
-  useEffect(() => { if (profile) loadOrders() }, [profile, loadOrders])
+  useEffect(() => {
+    if (profile) {
+      loadOrders({})
+    }
+  }, [profile, loadOrders])
 
   useEffect(() => {
     if (!profile) return
