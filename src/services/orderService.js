@@ -1,11 +1,30 @@
 import { supabase, TABLES, VIEWS } from '../supabase/supabase.js'
 
-// تحديث نطاق UTC الصارم بإضافة Z لمنع انزياح التوقيت في Supabase
-const formatUtcRange = (dateFrom, dateTo) => {
+// حساب إزاحة التوقيت المحلي للمتصفح (مثل +04:00) لضمان تطابق الفلترة والحفظ مع اليوم المحلي
+const getLocalTimezoneOffset = () => {
+  const tzOffsetMinutes = -new Date().getTimezoneOffset()
+  const sign = tzOffsetMinutes >= 0 ? '+' : '-'
+  const absOffset = Math.abs(tzOffsetMinutes)
+  const hours = String(Math.floor(absOffset / 60)).padStart(2, '0')
+  const mins = String(absOffset % 60).padStart(2, '0')
+  return `${sign}${hours}:${mins}`
+}
+
+// نطاق اليوم المحلي الصارم (من 00:00:00 إلى 23:59:59 بالتوقيت المحلي) لمنع اختفاء الطلبات بعد منتصف الليل
+const formatLocalRange = (dateFrom, dateTo) => {
   if (!dateFrom && !dateTo) return { fromIso: null, toIso: null }
-  const fromIso = dateFrom ? `${dateFrom}T00:00:00.000Z` : null
-  const toIso = dateTo ? `${dateTo}T23:59:59.999Z` : null
+  const offset = getLocalTimezoneOffset()
+  const fromIso = dateFrom ? `${dateFrom}T00:00:00.000${offset}` : null
+  const toIso = dateTo ? `${dateTo}T23:59:59.999${offset}` : null
   return { fromIso, toIso }
+}
+
+const getTodayLocalDateStr = () => {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 export async function createOrder(orderData, items) {
@@ -158,6 +177,8 @@ export async function fetchOrders({
   let page = 0
   let hasMore = true
 
+  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
+
   while (hasMore) {
     let query = supabase
       .from(TABLES.ORDERS)
@@ -165,12 +186,11 @@ export async function fetchOrders({
       .order('created_at', { ascending: false })
       .range(page * pageSize, (page + 1) * pageSize - 1)
 
-    // الالتزام التام بنطاق التاريخ المختار بدقة دون أي تجاهل أو تجاوز[cite: 13]
-    if (dateFrom) {
-      query = query.gte('created_at', `${dateFrom}T00:00:00`)
+    if (fromIso) {
+      query = query.gte('created_at', fromIso)
     }
-    if (dateTo) {
-      query = query.lte('created_at', `${dateTo}T23:59:59`)
+    if (toIso) {
+      query = query.lte('created_at', toIso)
     }
 
     if (status) query = query.eq('status', status)
@@ -196,7 +216,6 @@ export async function fetchOrders({
     }
   }
 
-  // إذا لم توجد طلبات في هذا النطاق، نعيد مصفوفة فارغة تماماً ليظهر الصفر بشكل صحيح[cite: 13]
   if (allData.length === 0) return { data: [], error: null }
 
   const normalizedData = allData.map(order => {
@@ -393,7 +412,10 @@ export async function fetchDailySales(days = 7, { dateFrom = null, dateTo = null
   } else {
     const fromDate = new Date()
     fromDate.setDate(fromDate.getDate() - days)
-    query = query.gte('sale_date', fromDate.toISOString().split('T')[0])
+    const year = fromDate.getFullYear()
+    const month = String(fromDate.getMonth() + 1).padStart(2, '0')
+    const day = String(fromDate.getDate()).padStart(2, '0')
+    query = query.gte('sale_date', `${year}-${month}-${day}`)
   }
 
   const { data, error } = await query.order('sale_date', { ascending: true })
@@ -403,9 +425,10 @@ export async function fetchDailySales(days = 7, { dateFrom = null, dateTo = null
 }
 
 export async function fetchTodaySummary({ dateFrom = null, dateTo = null } = {}) {
-  const { fromIso, toIso } = formatUtcRange(
-    dateFrom || new Date().toISOString().split('T')[0],
-    dateTo || new Date().toISOString().split('T')[0]
+  const todayStr = getTodayLocalDateStr()
+  const { fromIso, toIso } = formatLocalRange(
+    dateFrom || todayStr,
+    dateTo || todayStr
   )
 
   let query = supabase
@@ -441,7 +464,7 @@ export async function fetchYearSummary({ dateFrom = null, dateTo = null } = {}) 
   const now = new Date()
   const yearStart = dateFrom || `${now.getFullYear()}-01-01`
   const yearEnd = dateTo || `${now.getFullYear()}-12-31`
-  const { fromIso, toIso } = formatUtcRange(yearStart, yearEnd)
+  const { fromIso, toIso } = formatLocalRange(yearStart, yearEnd)
 
   let query = supabase
     .from(TABLES.ORDERS)
@@ -470,7 +493,7 @@ export async function fetchYearSummary({ dateFrom = null, dateTo = null } = {}) 
 }
 
 export async function fetchBestSellers(limit = 5, { dateFrom = null, dateTo = null } = {}) {
-  const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
+  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
 
   let query = supabase
     .from(TABLES.ORDER_ITEMS)
@@ -503,7 +526,7 @@ export async function fetchHourlySales({ dateFrom = null, dateTo = null } = {}) 
     .select('created_at, total_amount')
     .eq('status', 'completed')
 
-  const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
+  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
   if (fromIso) query = query.gte('created_at', fromIso)
   if (toIso) query = query.lte('created_at', toIso)
 
@@ -542,7 +565,7 @@ export async function fetchCategoryBreakdown({ dateFrom = null, dateTo = null } 
     `)
     .eq('orders.status', 'completed')
 
-  const { fromIso, toIso } = formatUtcRange(dateFrom, dateTo)
+  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
   if (fromIso) query = query.gte('orders.created_at', fromIso)
   if (toIso) query = query.lte('orders.created_at', toIso)
 

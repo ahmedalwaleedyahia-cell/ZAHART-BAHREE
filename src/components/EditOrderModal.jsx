@@ -21,21 +21,33 @@ function getCategoryName(product) {
   return 'Other'
 }
 
+// استخراج التاريخ المحلي بدقة دون انزياح UTC
 function formatDateForInput(dateStr) {
-  if (!dateStr) return new Date().toISOString().split('T')[0]
-  const d = new Date(dateStr)
-  if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0]
-  return d.toISOString().split('T')[0]
+  const d = dateStr ? new Date(dateStr) : new Date()
+  const target = isNaN(d.getTime()) ? new Date() : d
+  const year = target.getFullYear()
+  const month = String(target.getMonth() + 1).padStart(2, '0')
+  const day = String(target.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
+// استخراج الوقت المحلي بدقة
 function formatTimeForInput(dateStr) {
-  if (!dateStr) {
-    const d = new Date()
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  }
-  const d = new Date(dateStr)
-  if (isNaN(d.getTime())) return '12:00'
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const d = dateStr ? new Date(dateStr) : new Date()
+  const target = isNaN(d.getTime()) ? new Date() : d
+  return `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`
+}
+
+// بناء طابع زمني متوافق مع Supabase يحافظ على التوقيت المحلي للمستخدم (مثل +04:00)
+function buildLocalTimestamp(dateStr, timeStr) {
+  const localDate = new Date(`${dateStr}T${timeStr}:00`)
+  if (isNaN(localDate.getTime())) return `${dateStr}T${timeStr}:00`
+  const tzOffsetMinutes = -localDate.getTimezoneOffset()
+  const sign = tzOffsetMinutes >= 0 ? '+' : '-'
+  const absOffset = Math.abs(tzOffsetMinutes)
+  const offsetHours = String(Math.floor(absOffset / 60)).padStart(2, '0')
+  const offsetMins = String(absOffset % 60).padStart(2, '0')
+  return `${dateStr}T${timeStr}:00${sign}${offsetHours}:${offsetMins}`
 }
 
 export default function EditOrderModal({ order, products: propProducts = [], onClose, showToast, onOrderUpdated }) {
@@ -167,6 +179,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
   const total = taxable + tax
 
   const numericCashGiven = parseFloat(cashGiven) || 0
+  const cashInsufficient = paymentMethod === 'cash' && numericCashGiven < total
   const changeAmount = paymentMethod === 'cash' && numericCashGiven > 0 ? Math.max(0, numericCashGiven - total) : 0
 
   async function handleSaveChanges() {
@@ -174,9 +187,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
       if (!confirm('Order has no items. Save empty order?')) return
     }
 
-    // التحقق من أن المبلغ النقدي المدفوع كافٍ عند اختيار الكاش
-    const numericCash = parseFloat(cashGiven) || 0
-    if (paymentMethod === 'cash' && numericCash < total) {
+    if (cashInsufficient) {
       showToast?.('Cash amount is less than total bill.', 'error')
       return
     }
@@ -201,13 +212,13 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
         }
       })
 
-      const updatedCreatedAt = new Date(`${orderDate}T${orderTime}:00`).toISOString()
+      const updatedCreatedAt = buildLocalTimestamp(orderDate, orderTime)
 
       const orderPayloadUpdates = {
         invoice_number: invoiceNumber.trim() || undefined,
         order_type: orderType,
         payment_method: paymentMethod,
-        cash_given: paymentMethod === 'cash' ? (numericCash || null) : null,
+        cash_given: paymentMethod === 'cash' ? (numericCashGiven || null) : null,
         change_amount: paymentMethod === 'cash' ? (changeAmount || null) : null,
         notes: notes.trim() || null,
         created_at: updatedCreatedAt
@@ -241,7 +252,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
         total: total,
         order_type: orderType,
         payment_method: paymentMethod,
-        cash_given: paymentMethod === 'cash' ? numericCash : null,
+        cash_given: paymentMethod === 'cash' ? numericCashGiven : null,
         change_amount: paymentMethod === 'cash' ? changeAmount : null,
         notes: notes.trim() || null,
         created_at: updatedCreatedAt
@@ -312,6 +323,27 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
           color: #000000;
           border-color: transparent;
         }
+        .pay-method-btn {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 10px 12px;
+          border-radius: 8px;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+          border: 1px solid var(--bdr, rgba(197, 160, 89, 0.3));
+          background: var(--surf3, rgba(0,0,0,0.2));
+          color: var(--txt2, #a1a1aa);
+          transition: all 0.2s ease;
+        }
+        .pay-method-btn.active {
+          background: var(--gold, linear-gradient(135deg, #c5a059 0%, #a37f3f 100%));
+          color: #000000;
+          border-color: transparent;
+        }
         .btn-cancel-custom {
           background-color: transparent !important;
           border: 1px solid var(--bdr, rgba(128, 128, 128, 0.3)) !important;
@@ -334,6 +366,10 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
           border-radius: 8px !important;
           font-size: 13px !important;
           cursor: pointer !important;
+        }
+        .btn-gold-custom:disabled {
+          opacity: 0.5 !important;
+          cursor: not-allowed !important;
         }
         .section-label {
           color: var(--gold, #c5a059);
@@ -526,47 +562,63 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
             </div>
           </div>
 
+          {/* --- أزرار طرق الدفع المطابقة لـ POS Page --- */}
           <div className="adaptive-card" style={{ padding: '12px', marginBottom: '14px' }}>
             <label className="section-label">
-              <CreditCard size={14} /> Payment Details
+              <CreditCard size={14} /> Payment Method / طريقة الدفع
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: paymentMethod === 'cash' ? '1fr 1fr' : '1fr', gap: '10px' }}>
-              <div>
-                <span style={{ fontSize: '11px', color: 'var(--txt2, #a1a1aa)', display: 'block', marginBottom: '4px' }}>Payment Method</span>
-                <select
-                  value={paymentMethod}
-                  onChange={e => setPaymentMethod(e.target.value)}
-                  className="adaptive-input"
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', fontSize: '12.5px', outline: 'none' }}
-                >
-                  <option value="cash">Cash</option>
-                  <option value="visa">Card / Visa</option>
-                  <option value="unpaid">Unpaid</option>
-                </select>
-              </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+              <button
+                type="button"
+                className={`pay-method-btn ${paymentMethod === 'cash' ? 'active' : ''}`}
+                onClick={() => setPaymentMethod('cash')}
+              >
+                <span>CASH</span>
+              </button>
 
-              {paymentMethod === 'cash' && (
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--txt2, #a1a1aa)', display: 'block', marginBottom: '4px' }}>Cash Received (AED)</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={cashGiven}
-                    onChange={e => setCashGiven(e.target.value)}
-                    className="adaptive-input"
-                    style={{ width: '100%', padding: '7px 10px', borderRadius: '8px', fontSize: '12.5px', outline: 'none' }}
-                  />
-                </div>
-              )}
+              <button
+                type="button"
+                className={`pay-method-btn ${paymentMethod === 'visa' ? 'active' : ''}`}
+                onClick={() => setPaymentMethod('visa')}
+              >
+                <span>VISA</span>
+              </button>
+
+              <button
+                type="button"
+                className={`pay-method-btn ${paymentMethod === 'unpaid' ? 'active' : ''}`}
+                onClick={() => setPaymentMethod('unpaid')}
+                style={paymentMethod === 'unpaid' ? { borderColor: '#ef4444', color: '#ef4444', background: 'rgba(239, 68, 68, 0.15)' } : {}}
+              >
+                <span>UNPAID</span>
+              </button>
             </div>
 
-            {paymentMethod === 'cash' && numericCashGiven > 0 && (
-              <div style={{ marginTop: '8px', fontSize: '12px', display: 'flex', justifyContent: 'space-between', color: 'var(--txt2, #a1a1aa)', background: 'var(--surf3, rgba(0,0,0,0.2))', padding: '6px 10px', borderRadius: '6px' }}>
-                <span>Change to return:</span>
-                <span style={{ fontWeight: '700', color: changeAmount >= 0 ? 'var(--gold, #c5a059)' : '#ef4444' }}>
-                  AED {changeAmount.toFixed(2)}
-                </span>
+            {paymentMethod === 'cash' && (
+              <div style={{ marginTop: '12px' }}>
+                <span style={{ fontSize: '11px', color: 'var(--txt2, #a1a1aa)', display: 'block', marginBottom: '4px' }}>Cash received (AED)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="Cash received (AED)…"
+                  value={cashGiven}
+                  onChange={e => setCashGiven(e.target.value)}
+                  className="adaptive-input"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', fontSize: '12.5px', outline: 'none' }}
+                />
+                {cashInsufficient && (
+                  <div style={{ color: '#ef4444', fontSize: '12px', marginTop: '6px' }}>
+                    Cash amount is less than total bill.
+                  </div>
+                )}
+                {cashGiven && changeAmount >= 0 && !cashInsufficient && (
+                  <div style={{ marginTop: '8px', fontSize: '12px', display: 'flex', justifyContent: 'space-between', color: 'var(--txt2, #a1a1aa)', background: 'var(--surf3, rgba(0,0,0,0.2))', padding: '6px 10px', borderRadius: '6px' }}>
+                    <span>Change</span>
+                    <span style={{ fontWeight: '700', color: 'var(--gold, #c5a059)' }}>
+                      AED {changeAmount.toFixed(2)}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -602,7 +654,7 @@ export default function EditOrderModal({ order, products: propProducts = [], onC
 
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
           <button onClick={onClose} disabled={saving} className="btn-cancel-custom">Cancel</button>
-          <button onClick={handleSaveChanges} disabled={saving} className="btn-gold-custom">{saving ? 'Saving...' : 'Save Changes'}</button>
+          <button onClick={handleSaveChanges} disabled={saving || cashInsufficient} className="btn-gold-custom">{saving ? 'Saving...' : 'Save Changes'}</button>
         </div>
       </div>
     </div>
