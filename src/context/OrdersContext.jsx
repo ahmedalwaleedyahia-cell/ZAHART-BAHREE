@@ -1,4 +1,8 @@
-﻿import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
+﻿// ============================================================
+// src/context/OrdersContext.jsx
+// ============================================================
+
+import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { createOrder, fetchOrders, fetchTodaySummary, subscribeToOrders, deleteOrder as deleteOrderService, updateOrderStatus as updateOrderStatusService, updateOrderItems as updateOrderItemsService } from '../services/orderService.js'
 import { supabase, TABLES } from '../supabase/supabase.js'
 import { useAuth } from './AuthContext.jsx'
@@ -41,7 +45,6 @@ export function OrdersProvider({ children }) {
       fetchTodaySummary(options),
     ])
 
-    // تحديث مصفوفة الطلبات بالقيمة الجديدة (ستكون فارغة تماماً إذا كان النطاق فارغاً)
     if (!ordersResult?.error) {
       setOrders(ordersResult?.data || [])
     } else {
@@ -63,6 +66,18 @@ export function OrdersProvider({ children }) {
     }
   }, [profile, loadOrders])
 
+  // مراقبة منتصف الليل والتحديث التلقائي في الخلفية لمنع اختفاء الطلبات
+  useEffect(() => {
+    if (!profile) return
+
+    const interval = setInterval(() => {
+      // إعادة مزامنة خفيفة تلقائياً للتأكد من تحديث تاريخ اليوم والطلبات دون إزعاج الكاشير
+      loadOrders({})
+    }, 60000) // يتحقق كل دقيقة في الخلفية
+
+    return () => clearInterval(interval)
+  }, [profile, loadOrders])
+
   useEffect(() => {
     if (!profile) return
 
@@ -75,6 +90,11 @@ export function OrdersProvider({ children }) {
         })
         fetchTodaySummary().then(r => { if (!r?.error && r?.data) setTodaySummary(r.data) })
       },
+      onUpdate: (updatedOrder) => {
+        if (!updatedOrder?.id) return
+        setOrders(prev => prev.map(o => o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
+        fetchTodaySummary().then(r => { if (!r?.error && r?.data) setTodaySummary(r.data) })
+      }
     })
 
     return () => {
