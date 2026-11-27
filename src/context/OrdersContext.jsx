@@ -3,8 +3,16 @@
 // ============================================================
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import { createOrder, fetchOrders, fetchTodaySummary, subscribeToOrders, deleteOrder as deleteOrderService, updateOrderStatus as updateOrderStatusService, updateOrderItems as updateOrderItemsService } from '../services/orderService.js'
-import { supabase, TABLES } from '../supabase/supabase.js'
+import {
+  createOrder,
+  fetchOrders,
+  fetchTodaySummary,
+  subscribeToOrders,
+  deleteOrder as deleteOrderService,
+  updateOrderStatus as updateOrderStatusService,
+  updateOrderItems as updateOrderItemsService,
+} from '../services/orderService.js'
+import { supabase } from '../supabase/supabase.js'
 import { useAuth } from './AuthContext.jsx'
 import { useSettings } from './SettingsContext.jsx'
 
@@ -36,10 +44,27 @@ export function OrdersProvider({ children }) {
   }, [settings])
 
   const channelRef = useRef(null)
+  const summaryTimerRef = useRef(null)
+  const lastDayKeyRef = useRef(new Date().toDateString())
 
-  // دالة تحميل الطلبات مع تفريغ الذاكرة فوراً إذا كانت النتيجة فارغة للنطاق المختار
-  const loadOrders = useCallback(async (options = {}) => {
-    setLoading(true)
+  // تحديث الملخص اليومي مع تأخير بسيط لتجميع التحديثات المتقاربة
+  const refreshSummaryDebounced = useCallback((options = {}) => {
+    if (summaryTimerRef.current) {
+      clearTimeout(summaryTimerRef.current)
+    }
+    summaryTimerRef.current = setTimeout(() => {
+      fetchTodaySummary(options).then((r) => {
+        if (!r?.error && r?.data) {
+          setTodaySummary(r.data)
+        }
+      })
+    }, 500)
+  }, [])
+
+  // دالة تحميل الطلبات (تُظهر التحميل فقط عند showLoading = true)
+  const loadOrders = useCallback(async (options = {}, { showLoading = true } = {}) => {
+    if (showLoading) setLoading(true)
+
     const [ordersResult, summaryResult] = await Promise.all([
       fetchOrders({ ...options }),
       fetchTodaySummary(options),
@@ -57,23 +82,27 @@ export function OrdersProvider({ children }) {
       setTodaySummary(null)
     }
 
-    setLoading(false)
+    if (showLoading) setLoading(false)
   }, [])
 
   useEffect(() => {
     if (profile) {
-      loadOrders({})
+      lastDayKeyRef.current = new Date().toDateString()
+      loadOrders({}, { showLoading: true })
     }
   }, [profile, loadOrders])
 
-  // مراقبة منتصف الليل والتحديث التلقائي في الخلفية لمنع اختفاء الطلبات
+  // مراقبة تغير اليوم فقط (منتصف الليل) دون إعادة جلب كاملة كل دقيقة
   useEffect(() => {
     if (!profile) return
 
     const interval = setInterval(() => {
-      // إعادة مزامنة خفيفة تلقائياً للتأكد من تحديث تاريخ اليوم والطلبات دون إزعاج الكاشير
-      loadOrders({})
-    }, 60000) // يتحقق كل دقيقة في الخلفية
+      const currentDayKey = new Date().toDateString()
+      if (currentDayKey !== lastDayKeyRef.current) {
+        lastDayKeyRef.current = currentDayKey
+        loadOrders({}, { showLoading: false })
+      }
+    }, 60000)
 
     return () => clearInterval(interval)
   }, [profile, loadOrders])
@@ -84,47 +113,52 @@ export function OrdersProvider({ children }) {
     channelRef.current = subscribeToOrders({
       onInsert: (newOrder) => {
         if (!newOrder?.id) return
-        setOrders(prev => {
-          if (prev.find(o => o.id === newOrder.id)) return prev
+        setOrders((prev) => {
+          if (prev.some((o) => o.id === newOrder.id)) return prev
           return [newOrder, ...prev]
         })
-        fetchTodaySummary().then(r => { if (!r?.error && r?.data) setTodaySummary(r.data) })
+        refreshSummaryDebounced()
       },
       onUpdate: (updatedOrder) => {
         if (!updatedOrder?.id) return
-        setOrders(prev => prev.map(o => o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
-        fetchTodaySummary().then(r => { if (!r?.error && r?.data) setTodaySummary(r.data) })
-      }
+        setOrders((prev) =>
+          prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
+        )
+        refreshSummaryDebounced()
+      },
     })
 
     return () => {
+      if (summaryTimerRef.current) {
+        clearTimeout(summaryTimerRef.current)
+      }
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current)
         channelRef.current = null
       }
     }
-  }, [profile])
+  }, [profile, refreshSummaryDebounced])
 
   const addToCart = useCallback((product) => {
     if (!product?.id) return
-    setCart(prev => {
-      const existing = prev.find(c => c.id === product.id)
+    setCart((prev) => {
+      const existing = prev.find((c) => c.id === product.id)
       if (existing) {
-        return prev.map(c => c.id === product.id ? { ...c, qty: c.qty + 1 } : c)
+        return prev.map((c) => (c.id === product.id ? { ...c, qty: c.qty + 1 } : c))
       }
       return [...prev, { ...product, qty: 1 }]
     })
   }, [])
 
   const removeFromCart = useCallback((productId) => {
-    setCart(prev => prev.filter(c => c.id !== productId))
+    setCart((prev) => prev.filter((c) => c.id !== productId))
   }, [])
 
   const updateQty = useCallback((productId, qty) => {
     if (qty <= 0) {
-      setCart(prev => prev.filter(c => c.id !== productId))
+      setCart((prev) => prev.filter((c) => c.id !== productId))
     } else {
-      setCart(prev => prev.map(c => c.id === productId ? { ...c, qty } : c))
+      setCart((prev) => prev.map((c) => (c.id === productId ? { ...c, qty } : c)))
     }
   }, [])
 
@@ -171,7 +205,7 @@ export function OrdersProvider({ children }) {
       notes: orderNotes,
     }
 
-    const itemsPayload = cart.map(item => ({
+    const itemsPayload = cart.map((item) => ({
       product_id: item.id,
       product_name: item.name || item.product_name || 'Item',
       product_name_ar: item.name_ar || item.product_name_ar || item.name || null,
@@ -179,7 +213,7 @@ export function OrdersProvider({ children }) {
       unit_price: Number(item.price),
       quantity: Number(item.qty),
       line_total: Number(item.price) * Number(item.qty),
-      category: item.category || 'food'
+      category: item.category || 'food',
     }))
 
     const { data, error } = await createOrder(orderData, itemsPayload)
@@ -190,89 +224,157 @@ export function OrdersProvider({ children }) {
     const completedOrder = data || {
       ...orderData,
       items: itemsPayload,
-      order_items: itemsPayload
+      order_items: itemsPayload,
     }
 
     setLastOrder(completedOrder)
-    setOrders(prev => [completedOrder, ...prev.filter(o => o.id !== completedOrder.id)])
+    setOrders((prev) => [completedOrder, ...prev.filter((o) => o.id !== completedOrder.id)])
+    refreshSummaryDebounced()
 
     clearCart()
     return { data: completedOrder, error: null }
-  }, [cart, processing, paymentMethod, orderType, cashGiven, totalAmount, subtotal, discountPct, discountAmount, dynamicVatRate, vatAmount, changeAmount, orderNotes, profile, clearCart])
+  }, [
+    cart,
+    processing,
+    paymentMethod,
+    orderType,
+    cashGiven,
+    totalAmount,
+    subtotal,
+    discountPct,
+    discountAmount,
+    dynamicVatRate,
+    vatAmount,
+    changeAmount,
+    orderNotes,
+    profile,
+    clearCart,
+    refreshSummaryDebounced,
+  ])
 
   const updateOrderStatus = useCallback(async (id, status) => {
-    return await updateOrderStatusService(id, status)
-  }, [])
+    const res = await updateOrderStatusService(id, status)
+    if (!res?.error) {
+      refreshSummaryDebounced()
+    }
+    return res
+  }, [refreshSummaryDebounced])
 
-  const deleteOrder = async (orderId) => {
+  const deleteOrder = useCallback(async (orderId) => {
     try {
       const res = await deleteOrderService(orderId)
       if (res.error) throw new Error(res.error)
 
       setOrders((prev) => prev.filter((o) => o.id !== orderId))
+      refreshSummaryDebounced()
       return { success: true }
     } catch (err) {
       console.error('Delete order error:', err)
       return { success: false, error: err.message }
     }
-  }
+  }, [refreshSummaryDebounced])
 
-  const updateOrderItems = useCallback(async (orderId, newItems, newSubtotal, newTotal, newVatAmount = 0, newDiscountAmount = 0, extraUpdates = {}) => {
-    try {
-      const res = await updateOrderItemsService(
-        orderId,
-        newItems,
-        newSubtotal,
-        newTotal,
-        newVatAmount,
-        newDiscountAmount,
-        extraUpdates
-      )
+  const updateOrderItems = useCallback(
+    async (orderId, newItems, newSubtotal, newTotal, newVatAmount = 0, newDiscountAmount = 0, extraUpdates = {}) => {
+      try {
+        const res = await updateOrderItemsService(
+          orderId,
+          newItems,
+          newSubtotal,
+          newTotal,
+          newVatAmount,
+          newDiscountAmount,
+          extraUpdates
+        )
 
-      if (res.error) throw new Error(res.error)
+        if (res.error) throw new Error(res.error)
 
-      const fullUpdatedOrder = res.data
+        const fullUpdatedOrder = res.data
 
-      setOrders(prev => prev.map(o => o.id === orderId ? fullUpdatedOrder : o))
-      if (lastOrder && lastOrder.id === orderId) {
-        setLastOrder(fullUpdatedOrder)
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? fullUpdatedOrder : o)))
+        setLastOrder((prev) => (prev && prev.id === orderId ? fullUpdatedOrder : prev))
+        refreshSummaryDebounced()
+
+        return { data: fullUpdatedOrder, error: null }
+      } catch (err) {
+        console.error('Error updating order items:', err)
+        return { error: err.message || 'Failed to update order items' }
       }
+    },
+    [refreshSummaryDebounced]
+  )
 
-      return { data: fullUpdatedOrder, error: null }
-    } catch (err) {
-      console.error('Error updating order items:', err)
-      return { error: err.message || 'Failed to update order items' }
-    }
-  }, [lastOrder])
-
-  const value = useMemo(() => ({
-    cart, addToCart, removeFromCart, updateQty, clearCart,
-    paymentMethod, setPaymentMethod,
-    orderType, setOrderType,
-    discountPct, setDiscountPct,
-    orderNotes, setOrderNotes,
-    cashGiven, setCashGiven,
-    subtotal, discountAmount, vatAmount, totalAmount, changeAmount, cartCount,
-    orders, todaySummary, loading, processing, lastOrder,
-    vatRate: dynamicVatRate,
-    setVatRate: setDynamicVatRate,
-    processPayment,
-    reload: loadOrders,
-    updateOrderStatus,
-    deleteOrder,
-    updateOrderItems,
-  }), [
-    cart, addToCart, removeFromCart, updateQty, clearCart,
-    paymentMethod, setPaymentMethod,
-    orderType, setOrderType,
-    discountPct, setDiscountPct,
-    orderNotes, setOrderNotes,
-    cashGiven, setCashGiven,
-    subtotal, discountAmount, vatAmount, totalAmount, changeAmount, cartCount,
-    orders, todaySummary, loading, processing, lastOrder,
-    dynamicVatRate, processPayment, loadOrders, updateOrderStatus,
-    deleteOrder, updateOrderItems
-  ])
+  const value = useMemo(
+    () => ({
+      cart,
+      addToCart,
+      removeFromCart,
+      updateQty,
+      clearCart,
+      paymentMethod,
+      setPaymentMethod,
+      orderType,
+      setOrderType,
+      discountPct,
+      setDiscountPct,
+      orderNotes,
+      setOrderNotes,
+      cashGiven,
+      setCashGiven,
+      subtotal,
+      discountAmount,
+      vatAmount,
+      totalAmount,
+      changeAmount,
+      cartCount,
+      orders,
+      todaySummary,
+      loading,
+      processing,
+      lastOrder,
+      vatRate: dynamicVatRate,
+      setVatRate: setDynamicVatRate,
+      processPayment,
+      reload: loadOrders,
+      updateOrderStatus,
+      deleteOrder,
+      updateOrderItems,
+    }),
+    [
+      cart,
+      addToCart,
+      removeFromCart,
+      updateQty,
+      clearCart,
+      paymentMethod,
+      setPaymentMethod,
+      orderType,
+      setOrderType,
+      discountPct,
+      setDiscountPct,
+      orderNotes,
+      setOrderNotes,
+      cashGiven,
+      setCashGiven,
+      subtotal,
+      discountAmount,
+      vatAmount,
+      totalAmount,
+      changeAmount,
+      cartCount,
+      orders,
+      todaySummary,
+      loading,
+      processing,
+      lastOrder,
+      dynamicVatRate,
+      processPayment,
+      loadOrders,
+      updateOrderStatus,
+      deleteOrder,
+      updateOrderItems,
+    ]
+  )
 
   return <OrdersContext.Provider value={value}>{children}</OrdersContext.Provider>
 }

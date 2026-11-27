@@ -37,7 +37,6 @@
   --blue-bg: rgba(59, 130, 246, 0.1);
   --blue-bd: rgba(59, 130, 246, 0.25);
 
-  /* تم تصحيح مكان تعريف متغيرات الانحناء هنا بالأسفل بشكل صحيح */
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 14px;
@@ -93,8 +92,7 @@ html {
 
 body {
   font-family: var(--font);
-  background: var(--bg
-  );
+  background: var(--bg);
   color: var(--txt);
   height: 100vh;
   overflow: hidden;
@@ -627,6 +625,8 @@ select {
   font-weight: 700;
   letter-spacing: -0.3px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-sub {
@@ -634,6 +634,8 @@ select {
   color: var(--txt3);
   margin-top: 1px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-right {
@@ -716,7 +718,6 @@ select {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* clip horizontal only; chart value labels above bars must not be clipped */
   padding: 22px 24px;
 }
 
@@ -809,8 +810,6 @@ select {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
-  /* overflow: visible is the default — do NOT add overflow:hidden here;
-     it would clip BarChart value labels that sit in the LABEL_TOP zone */
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1384,7 +1383,8 @@ select {
    ══════════════════════════════════════════════════════════════ */
 .table-card {
   padding: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -1401,6 +1401,7 @@ select {
   padding: 14px 18px 10px;
   font-weight: 600;
   border-bottom: 1px solid var(--bdr);
+  white-space: nowrap;
 }
 
 .data-table td {
@@ -1725,7 +1726,6 @@ select {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-
 
 .tile-price {
   font-size: 13px;
@@ -3423,7 +3423,7 @@ body,
 }
 
 /* ══════════════════════════════════════════════════════════════
-   33. RESPONSIVE
+   33. RESPONSIVE (التجاوب الكامل مع الهواتف المحمولة والأجهزة اللوحية)
    ══════════════════════════════════════════════════════════════ */
 @media (max-width: 1024px) {
   .stat-grid {
@@ -3454,79 +3454,239 @@ body,
   }
 }
 
-@media (max-width: 720px) {
-  .pos-layout {
-    flex-direction: column;
+@media (max-width: 768px) {
+
+  /* السماح بالتمرير الطبيعي للصفحات على الموبايل حتى لا تنقص الأزرار السفلية */
+  body,
+  #root,
+  .app-root,
+  .main-area,
+  .view-area {
+    height: auto !important;
+    min-height: 100vh;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
   }
 
-  .cart-panel {
-    width: 100%;
-    min-width: 0;
-    border-left: none;
-    border-top: 1px solid var(--bdr);
-    max-height: 46vh;
-  }
-
-  .stat-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, 1fr);
+  /* ضبط شريط العنوان العلوي ليتناسب مع عرض الهاتف */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 120;
+    padding: 0 12px;
     gap: 8px;
   }
 
-  .form-grid-2 {
-    grid-template-columns: 1fr;
-  }
-
-  .data-table th:nth-child(3),
-  .data-table td:nth-child(3),
-  .data-table th:nth-child(5),
-  .data-table td:nth-child(5) {
+  .topbar-sub {
     display: none;
   }
 
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .clock {
+    font-size: 11px;
+  }
+
+  /* ترتيب شاشة نقطة البيع POS عمودياً بالكامل بدون قص السلة */
+  .pos-layout {
+    flex-direction: column !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .pos-left {
+    overflow: visible !important;
+    flex: none !important;
+    width: 100% !important;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+
+  .cart-panel {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border-left: none !important;
+    border-top: 2px solid var(--gold-bd) !important;
+  }
+
+  .cart-items {
+    max-height: 260px;
+    overflow-y: auto;
+  }
+
+  .pay-method-row {
+    gap: 6px !important;
+  }
+
+  .pay-btn {
+    padding: 10px 4px !important;
+    font-size: 11px !important;
+  }
+
+  /* ضبط التمرير الأفقي السلس لجدول الطلبات دون إخفاء الأعمدة */
+  .table-card {
+    width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table {
+    min-width: 640px;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 10px 12px !important;
+    font-size: 12.5px !important;
+  }
+
+  /* ضبط الترويسة والفلاتر في لوحة التحكم والمنتجات والتحليلات */
+  .page-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .page-header .btn,
+  .page-header button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .filter-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .filter-row>*,
+  .input-sm,
+  .select {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .product-count {
+    margin-left: 0 !important;
+    text-align: right;
+  }
+
+  .greeting-bar {
+    padding: 16px !important;
+  }
+
+  .greeting-title {
+    font-size: 17px !important;
+  }
+
+  .stat-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 10px !important;
+  }
+
+  .stat-card {
+    padding: 14px !important;
+  }
+
+  .stat-value {
+    font-size: 21px !important;
+  }
+
+  .form-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+
   .scroll-view {
-    padding: 14px 16px;
+    padding: 14px 12px !important;
   }
 
   .product-grid-mgmt {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .mgmt-img {
+    height: 120px !important;
+  }
+
+  .mgmt-actions {
+    flex-wrap: wrap !important;
+  }
+
+  .user-row {
+    flex-wrap: wrap !important;
+  }
+
+  .setting-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+
+  .tab-bar {
+    width: 100% !important;
+    overflow-x: auto !important;
+  }
+
+  .tab-btn {
+    flex: 1;
+    padding: 7px 10px !important;
+    text-align: center;
+    white-space: nowrap;
   }
 }
 
 @media (max-width: 480px) {
   .stat-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
   }
 
   .product-grid-mgmt {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
   }
 
   .lp-card {
-    padding: 32px 24px;
+    padding: 28px 20px !important;
+  }
+
+  .modal-overlay {
+    padding: 10px !important;
   }
 
   .modal-box {
-    padding: 20px;
+    padding: 18px 14px !important;
+    max-height: 92vh !important;
   }
 
   .logout-modal {
-    padding: 28px 22px;
+    padding: 24px 18px !important;
   }
 
   .logout-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
   }
 }
 
 @media (max-width: 400px) {
   .product-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 6px;
-    padding: 10px;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 6px !important;
+    padding: 8px !important;
+  }
+
+  .topbar-title {
+    font-size: 13.5px !important;
   }
 }
 

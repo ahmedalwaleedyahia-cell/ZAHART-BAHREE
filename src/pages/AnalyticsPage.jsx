@@ -1,35 +1,20 @@
-// ============================================================
-// Analytics and Report views
-// Path: src/pages/AnalyticsPage.jsx
-// ============================================================
-
 import { useEffect, useState, useMemo } from 'react'
-
 import { TrendingUp, Clock3, PieChart, CreditCard } from 'lucide-react'
-
 import { fmtNum } from '../utils/format.js'
-
 import { useProducts } from '../context/ProductsContext.jsx'
 import { useOrders } from '../context/OrdersContext.jsx'
-
 import {
   fetchDailySales,
   fetchHourlySales,
   fetchCategoryBreakdown,
 } from '../services/orderService.js'
-
 import Skeleton from '../components/ui/Skeleton.jsx'
 import BarChart from '../components/ui/BarChart.jsx'
 import DonutChart from '../components/ui/DonutChart.jsx'
 import PaymentSplit from '../components/ui/PaymentSplit.jsx'
 import Empty from '../components/ui/Empty.jsx'
 import UnifiedStatCards from '../components/dashboard/UnifiedStatCards.jsx'
-
 import '../styles/unified-cards.css'
-
-// ============================================================
-// COLORS
-// ============================================================
 
 const CAT_COLORS = {
   food: '#C9A96E',
@@ -37,41 +22,20 @@ const CAT_COLORS = {
   desserts: '#22C55E',
 }
 
-// ============================================================
-// SAFE CALL
-// ============================================================
-
 function safeCall(fn, ...args) {
   if (typeof fn !== 'function') {
     return Promise.resolve({ data: [], error: null })
   }
-
   return fn(...args)
 }
 
-// ============================================================
-// CATEGORY NORMALIZER
-// ============================================================
-
 function normalizeCategory(category) {
   if (!category) return 'food'
-
   const c = String(category).trim().toLowerCase()
-
-  if (c.includes('drink') || c.includes('beverage')) {
-    return 'drinks'
-  }
-
-  if (c.includes('dessert') || c.includes('sweet')) {
-    return 'desserts'
-  }
-
+  if (c.includes('drink') || c.includes('beverage')) return 'drinks'
+  if (c.includes('dessert') || c.includes('sweet')) return 'desserts'
   return 'food'
 }
-
-// ============================================================
-// DATE HELPERS (Matches DashboardPage exactly)
-// ============================================================
 
 const getLocalDateString = (dateInput) => {
   if (!dateInput) return ''
@@ -80,7 +44,6 @@ const getLocalDateString = (dateInput) => {
   }
   const d = new Date(dateInput)
   if (isNaN(d.getTime())) return ''
-
   const year = d.getFullYear()
   const month = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
@@ -88,58 +51,32 @@ const getLocalDateString = (dateInput) => {
 }
 
 export default function AnalyticsPage() {
-
-  // ----------------------------------------------------------
-  // FILTER STATE (Defaults to Today, same as Dashboard)
-  // ----------------------------------------------------------
-
   const [activePreset, setActivePreset] = useState('custom')
-
   const [dateRange, setDateRange] = useState({
     dateFrom: getLocalDateString(new Date()),
     dateTo: getLocalDateString(new Date()),
   })
 
-  // ----------------------------------------------------------
-  // DATA STATE
-  // ----------------------------------------------------------
-
   const [dailyData, setDailyData] = useState([])
   const [hourly, setHourly] = useState([])
   const [categoryData, setCategoryData] = useState([])
-
   const [loading, setLoading] = useState(true)
 
-  // ----------------------------------------------------------
-  // CONTEXT
-  // ----------------------------------------------------------
-
   const { availableProducts } = useProducts()
-  const { orders, loading: ordersLoading, reload } = useOrders()
-
-  // ==========================================================
-  // PRODUCT CATEGORY MAP
-  // ==========================================================
+  const { orders, loading: ordersLoading } = useOrders()
 
   const productCategoryMap = useMemo(() => {
     const map = {}
     if (availableProducts) {
-      availableProducts.forEach(p => {
-        map[p.id] = normalizeCategory(
-          p.category_slug || p.category
-        )
+      availableProducts.forEach((p) => {
+        map[p.id] = normalizeCategory(p.category_slug || p.category)
       })
     }
     return map
   }, [availableProducts])
 
-  // ==========================================================
-  // APPLY PRESET / RANGE
-  // ==========================================================
-
   const applyPreset = (presetType) => {
     setActivePreset(presetType)
-
     const now = new Date()
     let dateFrom = ''
     let dateTo = ''
@@ -159,19 +96,13 @@ export default function AnalyticsPage() {
     }
 
     setDateRange({ dateFrom, dateTo })
-    reload?.({ dateFrom, dateTo })
   }
-
-  // ==========================================================
-  // FETCH ANALYTICS DATA
-  // ==========================================================
 
   useEffect(() => {
     let alive = true
 
     const load = async () => {
       setLoading(true)
-
       try {
         const { dateFrom, dateTo } = dateRange
         const start = dateFrom ? new Date(dateFrom) : new Date()
@@ -188,11 +119,9 @@ export default function AnalyticsPage() {
         ])
 
         if (!alive) return
-
         setDailyData(Array.isArray(d?.data) ? d.data : [])
         setHourly(Array.isArray(h?.data) ? h.data : [])
         setCategoryData(Array.isArray(c?.data) ? c.data : [])
-
       } catch (err) {
         console.error('[Analytics Error]', err)
         if (alive) {
@@ -206,36 +135,23 @@ export default function AnalyticsPage() {
     }
 
     load()
-
     return () => {
       alive = false
     }
   }, [dateRange])
 
-  // ==========================================================
-  // FILTER ORDERS (Matching Dashboard Logic Exactly)
-  // ==========================================================
-
   const periodFilteredOrders = useMemo(() => {
     if (!Array.isArray(orders)) return []
-
-    return orders.filter(order => {
+    return orders.filter((order) => {
       if (order.status === 'cancelled') return false
-
       const rawDate = order.created_at || order.date
       const orderDateStr = getLocalDateString(rawDate)
       if (!orderDateStr) return false
-
       if (dateRange.dateFrom && orderDateStr < dateRange.dateFrom) return false
       if (dateRange.dateTo && orderDateStr > dateRange.dateTo) return false
-
       return true
     })
   }, [orders, dateRange])
-
-  // ==========================================================
-  // METRICS (Consistent with Dashboard calculation rules)
-  // ==========================================================
 
   const totalRev = useMemo(
     () =>
@@ -277,13 +193,16 @@ export default function AnalyticsPage() {
   )
 
   const unifiedAnalyticsCards = useMemo(
-    () => ([
+    () => [
       {
         id: 'an-rev',
         label: 'Revenue (Selected Period)',
         value: `AED ${fmtNum(totalRev)}`,
         type: 'revenue',
-        subtitle: dateRange.dateFrom && dateRange.dateTo ? `${dateRange.dateFrom} to ${dateRange.dateTo}` : 'All time interval',
+        subtitle:
+          dateRange.dateFrom && dateRange.dateTo
+            ? `${dateRange.dateFrom} to ${dateRange.dateTo}`
+            : 'All time interval',
       },
       {
         id: 'an-ord',
@@ -306,32 +225,26 @@ export default function AnalyticsPage() {
         type: 'vat',
         subtitle: 'Card payments',
       },
-    ]),
+    ],
     [totalRev, totalOrds, cashRev, visaRev, dateRange]
   )
-
-  // ==========================================================
-  // CATEGORY DATA
-  // ==========================================================
 
   const catDonutData = useMemo(() => {
     const grouped = { food: 0, drinks: 0, desserts: 0 }
 
     if (periodFilteredOrders.length > 0) {
-      periodFilteredOrders.forEach(order => {
+      periodFilteredOrders.forEach((order) => {
         if ((order.payment_method || '').toLowerCase() === 'unpaid') return
-
         const items = order.items || order.order_items || []
-        items.forEach(item => {
+        items.forEach((item) => {
           const catSlug =
             productCategoryMap[item.product_id] ||
             normalizeCategory(item.category || item.category_slug)
-
           const lineTotal = Number(
             item.line_total ||
-            (Number(item.unit_price || item.price || 0) * Number(item.quantity || item.qty || 1))
+            Number(item.unit_price || item.price || 0) *
+            Number(item.quantity || item.qty || 1)
           )
-
           if (grouped[catSlug] !== undefined) {
             grouped[catSlug] += lineTotal
           } else {
@@ -340,7 +253,7 @@ export default function AnalyticsPage() {
         })
       })
     } else if (categoryData?.length) {
-      categoryData.forEach(item => {
+      categoryData.forEach((item) => {
         const key = normalizeCategory(item.category)
         if (grouped[key] !== undefined) {
           grouped[key] += Number(item.revenue || 0)
@@ -359,24 +272,21 @@ export default function AnalyticsPage() {
       }))
   }, [periodFilteredOrders, productCategoryMap, categoryData])
 
-  // ==========================================================
-  // HOURLY CHART DATA
-  // ==========================================================
-
   const hourlyChartData = useMemo(() => {
     const customHourOrder = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1]
-
-    return customHourOrder.map(hour => {
+    return customHourOrder.map((hour) => {
       const ampm = hour >= 12 ? 'pm' : 'am'
       const displayHour = hour % 12 === 0 ? 12 : hour % 12
       const hourLabelStr = `${displayHour}${ampm}`
-
-      const match = hourly.find(i => {
+      const match = hourly.find((i) => {
         if (!i) return false
         const recordLabel = String(i.label || '').trim().toLowerCase()
-        return recordLabel === hourLabelStr || recordLabel === `${displayHour} ${ampm}` || recordLabel === String(hour)
+        return (
+          recordLabel === hourLabelStr ||
+          recordLabel === `${displayHour} ${ampm}` ||
+          recordLabel === String(hour)
+        )
       })
-
       return {
         label: `${displayHour} ${ampm.toUpperCase()}`,
         value: match ? Number(match.revenue || match.total_revenue || 0) : 0,
@@ -384,13 +294,9 @@ export default function AnalyticsPage() {
     })
   }, [hourly])
 
-  // ==========================================================
-  // DAILY REVENUE TREND
-  // ==========================================================
-
   const trendData = useMemo(
     () =>
-      dailyData.map(d => {
+      dailyData.map((d) => {
         let label = d.sale_date
         try {
           label = new Date(d.sale_date).toLocaleDateString('en-AE', {
@@ -398,7 +304,6 @@ export default function AnalyticsPage() {
             day: 'numeric',
           })
         } catch { }
-
         return {
           label,
           value: Number(d.total_revenue || d.revenue || 0),
@@ -488,7 +393,6 @@ export default function AnalyticsPage() {
           </button>
         </div>
 
-        {/* Custom Range Inputs directly matching DashboardPage */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--txt1, #000000)' }}>Custom:</span>
           <input
@@ -497,10 +401,15 @@ export default function AnalyticsPage() {
             onChange={(e) => {
               const newFrom = e.target.value
               setActivePreset('custom')
-              setDateRange(prev => ({ ...prev, dateFrom: newFrom }))
-              reload?.({ dateFrom: newFrom, dateTo: dateRange.dateTo })
+              setDateRange((prev) => ({ ...prev, dateFrom: newFrom }))
             }}
-            style={{ background: 'var(--surf1, #ffffff)', color: 'var(--txt1, #000000)', border: '1px solid var(--bdr, #ccc)', borderRadius: 6, padding: '4px 8px' }}
+            style={{
+              background: 'var(--surf1, #ffffff)',
+              color: 'var(--txt1, #000000)',
+              border: '1px solid var(--bdr, #ccc)',
+              borderRadius: 6,
+              padding: '4px 8px',
+            }}
           />
           <span style={{ color: 'var(--txt1, #000000)', fontSize: 13, fontWeight: 500 }}>to</span>
           <input
@@ -510,10 +419,15 @@ export default function AnalyticsPage() {
             onChange={(e) => {
               const newTo = e.target.value
               setActivePreset('custom')
-              setDateRange(prev => ({ ...prev, dateTo: newTo }))
-              reload?.({ dateFrom: dateRange.dateFrom, dateTo: newTo })
+              setDateRange((prev) => ({ ...prev, dateTo: newTo }))
             }}
-            style={{ background: 'var(--surf1, #ffffff)', color: 'var(--txt1, #000000)', border: '1px solid var(--bdr, #ccc)', borderRadius: 6, padding: '4px 8px' }}
+            style={{
+              background: 'var(--surf1, #ffffff)',
+              color: 'var(--txt1, #000000)',
+              border: '1px solid var(--bdr, #ccc)',
+              borderRadius: 6,
+              padding: '4px 8px',
+            }}
           />
         </div>
       </div>
@@ -528,7 +442,9 @@ export default function AnalyticsPage() {
               Category Revenue
             </span>
           </div>
-          {isBusy ? <Skeleton rows={3} /> : catDonutData.length === 0 ? (
+          {isBusy ? (
+            <Skeleton rows={3} />
+          ) : catDonutData.length === 0 ? (
             <Empty icon={<PieChart size={32} />} text="No category data" />
           ) : (
             <DonutChart data={catDonutData} />
@@ -542,7 +458,9 @@ export default function AnalyticsPage() {
               Payment Split
             </span>
           </div>
-          {isBusy ? <Skeleton rows={3} /> : !hasPaymentData ? (
+          {isBusy ? (
+            <Skeleton rows={3} />
+          ) : !hasPaymentData ? (
             <Empty icon={<CreditCard size={32} />} text="No payment data" />
           ) : (
             <PaymentSplit cash={cashRev} visa={visaRev} />
@@ -557,7 +475,9 @@ export default function AnalyticsPage() {
             Revenue by Hour
           </span>
         </div>
-        {isBusy ? <Skeleton rows={3} /> : (
+        {isBusy ? (
+          <Skeleton rows={3} />
+        ) : (
           <BarChart data={hourlyChartData} height={200} color="#3B82F6" />
         )}
       </div>
@@ -569,7 +489,9 @@ export default function AnalyticsPage() {
             Daily Revenue Trend
           </span>
         </div>
-        {isBusy ? <Skeleton rows={3} /> : (
+        {isBusy ? (
+          <Skeleton rows={3} />
+        ) : (
           <BarChart data={trendData} height={200} color="#C9A96E" />
         )}
       </div>

@@ -1,6 +1,5 @@
 import { supabase, TABLES, VIEWS } from '../supabase/supabase.js'
 
-// حساب إزاحة التوقيت المحلي للمتصفح (مثل +04:00) لضمان تطابق الفلترة والحفظ مع اليوم المحلي
 const getLocalTimezoneOffset = () => {
   const tzOffsetMinutes = -new Date().getTimezoneOffset()
   const sign = tzOffsetMinutes >= 0 ? '+' : '-'
@@ -10,7 +9,6 @@ const getLocalTimezoneOffset = () => {
   return `${sign}${hours}:${mins}`
 }
 
-// نطاق اليوم المحلي الصارم (من 00:00:00 إلى 23:59:59 بالتوقيت المحلي) لمنع اختفاء الطلبات بعد منتصف الليل
 const formatLocalRange = (dateFrom, dateTo) => {
   if (!dateFrom && !dateTo) return { fromIso: null, toIso: null }
   const offset = getLocalTimezoneOffset()
@@ -172,67 +170,78 @@ export async function fetchOrders({
   dateFrom = null,
   dateTo = null,
 } = {}) {
-  let allData = []
-  let pageSize = 1000
-  let page = 0
-  let hasMore = true
+  const effectiveFrom = dateFrom || getTodayLocalDateStr()
+  const effectiveTo = dateTo || getTodayLocalDateStr()
+  const { fromIso, toIso } = formatLocalRange(effectiveFrom, effectiveTo)
 
-  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
+  let query = supabase
+    .from(TABLES.ORDERS)
+    .select(`
+      id,
+      invoice_number,
+      order_number,
+      cashier_id,
+      cashier_name,
+      payment_method,
+      order_type,
+      subtotal,
+      discount_pct,
+      discount_amount,
+      vat_rate,
+      vat_amount,
+      total_amount,
+      cash_given,
+      change_amount,
+      notes,
+      status,
+      created_at,
+      order_items (
+        id,
+        order_id,
+        product_id,
+        product_name,
+        product_name_ar,
+        unit_price,
+        quantity,
+        line_total,
+        category
+      )
+    `)
+    .order('created_at', { ascending: false })
+    .limit(500)
 
-  while (hasMore) {
-    let query = supabase
-      .from(TABLES.ORDERS)
-      .select(`*, order_items(*)`)
-      .order('created_at', { ascending: false })
-      .range(page * pageSize, (page + 1) * pageSize - 1)
+  if (fromIso) query = query.gte('created_at', fromIso)
+  if (toIso) query = query.lte('created_at', toIso)
+  if (status) query = query.eq('status', status)
+  if (cashierId) query = query.eq('cashier_id', cashierId)
 
-    if (fromIso) {
-      query = query.gte('created_at', fromIso)
-    }
-    if (toIso) {
-      query = query.lte('created_at', toIso)
-    }
+  const { data, error } = await query
 
-    if (status) query = query.eq('status', status)
-    if (cashierId) query = query.eq('cashier_id', cashierId)
-
-    let { data, error } = await query
-
-    if (error) {
-      console.error('Error fetching orders batch:', error)
-      break
-    }
-
-    if (data && data.length > 0) {
-      allData = [...allData, ...data]
-      if (data.length < pageSize) {
-        hasMore = false
-      } else {
-        page++
-        if (page > 10) hasMore = false
-      }
-    } else {
-      hasMore = false
-    }
+  if (error) {
+    console.error('Error fetching orders:', error)
+    return { data: [], error: error.message }
   }
 
-  if (allData.length === 0) return { data: [], error: null }
+  if (!data || data.length === 0) return { data: [], error: null }
 
-  const normalizedData = allData.map(order => {
+  const normalizedData = data.map((order) => {
     let finalItems = []
-
     if (Array.isArray(order.order_items) && order.order_items.length > 0) {
       finalItems = order.order_items
     } else if (Array.isArray(order.items) && order.items.length > 0) {
       finalItems = order.items
     } else if (typeof order.items === 'string') {
-      try { finalItems = JSON.parse(order.items) } catch (e) { finalItems = [] }
+      try {
+        finalItems = JSON.parse(order.items)
+      } catch {
+        finalItems = []
+      }
     }
 
     return {
       ...order,
       items: finalItems,
-      order_items: finalItems
+      order_items: finalItems,
     }
   })
 
@@ -599,13 +608,22 @@ export async function deleteOrder(id) {
 }
 
 export function subscribeToOrders({ onInsert, onUpdate } = {}) {
-  const channelName = `orders-changes-${Date.now()}`
+  const channelName = 'orders-changes-channel'
   return supabase
     .channel(channelName)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: TABLES.ORDERS }, async (payload) => {
-      const { data } = await supabase.from(TABLES.ORDERS).select('*, order_items(*)').eq('id', payload.new.id).single()
-      onInsert?.(data || payload.new)
-    })
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLES.ORDERS }, (payload) => onUpdate?.(payload.new))
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: TABLES.ORDERS },
+      (payload) => {
+        onInsert?.(payload.new)
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: TABLES.ORDERS },
+      (payload) => {
+        onUpdate?.(payload.new)
+      }
+    )
     .subscribe()
 }

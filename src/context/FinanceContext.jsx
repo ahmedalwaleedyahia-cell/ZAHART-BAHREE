@@ -1,8 +1,3 @@
-// ============================================================
-// src/context/FinanceContext.jsx
-// State management for the Finance module
-// ============================================================
-
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import {
   fetchSalaries,
@@ -11,14 +6,52 @@ import {
 } from '../services/financeService.js'
 
 const FinanceContext = createContext(null)
+const CACHE_KEY = 'bahree_finance_cache_v1'
+const CACHE_TTL_MS = 10 * 60 * 1000
+
+function readFinanceCache() {
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || Date.now() - parsed.ts > CACHE_TTL_MS) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writeFinanceCache(salaries, expenses, summary) {
+  try {
+    sessionStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({ ts: Date.now(), salaries, expenses, summary })
+    )
+  } catch { }
+}
 
 export function FinanceProvider({ children }) {
-  const [salaries, setSalaries] = useState([])
-  const [expenses, setExpenses] = useState([])
-  const [summary, setSummary] = useState({ totalSalaries: 0, totalExpenses: 0 })
-  const [loading, setLoading] = useState(true)
+  const cached = readFinanceCache()
 
-  const reload = useCallback(async () => {
+  const [salaries, setSalaries] = useState(cached?.salaries || [])
+  const [expenses, setExpenses] = useState(cached?.expenses || [])
+  const [summary, setSummary] = useState(
+    cached?.summary || { totalSalaries: 0, totalExpenses: 0 }
+  )
+  const [loading, setLoading] = useState(!cached)
+
+  const reload = useCallback(async ({ force = false } = {}) => {
+    if (!force) {
+      const existing = readFinanceCache()
+      if (existing) {
+        setSalaries(existing.salaries || [])
+        setExpenses(existing.expenses || [])
+        setSummary(existing.summary || { totalSalaries: 0, totalExpenses: 0 })
+        setLoading(false)
+        return
+      }
+    }
+
     setLoading(true)
     try {
       const [sRes, eRes, sumRes] = await Promise.all([
@@ -26,12 +59,20 @@ export function FinanceProvider({ children }) {
         fetchExpenses(),
         fetchFinanceSummary(),
       ])
-      if (!sRes.error) setSalaries(sRes.data || [])
-      if (!eRes.error) setExpenses(eRes.data || [])
-      if (!sumRes.error) setSummary({
-        totalSalaries: Number(sumRes.totalSalaries || sumRes.total_salaries || 0),
-        totalExpenses: Number(sumRes.totalExpenses || sumRes.total_expenses || 0)
-      })
+
+      const nextSalaries = !sRes.error ? sRes.data || [] : []
+      const nextExpenses = !eRes.error ? eRes.data || [] : []
+      const nextSummary = !sumRes.error
+        ? {
+          totalSalaries: Number(sumRes.totalSalaries || sumRes.total_salaries || 0),
+          totalExpenses: Number(sumRes.totalExpenses || sumRes.total_expenses || 0),
+        }
+        : { totalSalaries: 0, totalExpenses: 0 }
+
+      setSalaries(nextSalaries)
+      setExpenses(nextExpenses)
+      setSummary(nextSummary)
+      writeFinanceCache(nextSalaries, nextExpenses, nextSummary)
     } catch (err) {
       console.error('[FinanceContext] load error:', err)
     } finally {
@@ -40,11 +81,15 @@ export function FinanceProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    reload()
+    reload({ force: false })
   }, [reload])
 
+  const forceReload = useCallback(() => reload({ force: true }), [reload])
+
   return (
-    <FinanceContext.Provider value={{ salaries, expenses, summary, loading, reload }}>
+    <FinanceContext.Provider
+      value={{ salaries, expenses, summary, loading, reload: forceReload }}
+    >
       {children}
     </FinanceContext.Provider>
   )
