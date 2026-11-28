@@ -1,11 +1,5 @@
-// ============================================================
-// src/services/productService.js
-// Product CRUD + image upload + realtime subscriptions
-// ============================================================
-
 import { supabase, TABLES, BUCKETS } from '../supabase/supabase.js'
 
-// ── Shared select string — keeps joined data consistent ──────
 const PRODUCT_SELECT = `
   id, name, name_ar, description, description_ar,
   price, category_id, category_slug, emoji, image_url,
@@ -15,10 +9,6 @@ const PRODUCT_SELECT = `
   stock_unit, current_weight, minimum_stock,
   category:categories(id, name, name_ar, slug, emoji, icon)
 `
-
-// ============================================================
-// FETCH ALL PRODUCTS
-// ============================================================
 
 export async function fetchProducts({ categorySlug = null, availableOnly = false } = {}) {
   let query = supabase
@@ -35,10 +25,6 @@ export async function fetchProducts({ categorySlug = null, availableOnly = false
   return { data, error: null }
 }
 
-// ============================================================
-// FETCH SINGLE PRODUCT
-// ============================================================
-
 export async function fetchProduct(id) {
   const { data, error } = await supabase
     .from(TABLES.PRODUCTS)
@@ -49,10 +35,6 @@ export async function fetchProduct(id) {
   if (error) return { data: null, error: error.message }
   return { data, error: null }
 }
-
-// ============================================================
-// CREATE PRODUCT
-// ============================================================
 
 export async function createProduct(productData) {
   const { data: { user } } = await supabase.auth.getUser()
@@ -91,16 +73,11 @@ export async function createProduct(productData) {
   return { data, error: null }
 }
 
-// ============================================================
-// UPDATE PRODUCT
-// ============================================================
-
 export async function updateProduct(id, updates) {
   const { data: { user } } = await supabase.auth.getUser()
 
   const payload = { ...updates, updated_by: user?.id, updated_at: new Date().toISOString() }
 
-  // تنظيف الكائن لمنع إرسال العلاقات أو الحقول غير القابلة للتحديث
   delete payload.id
   delete payload.category
   delete payload.created_at
@@ -116,20 +93,11 @@ export async function updateProduct(id, updates) {
   return { data, error: null }
 }
 
-// ============================================================
-// TOGGLE AVAILABILITY
-// ============================================================
-
 export async function toggleProductAvailability(id, isAvailable) {
   return updateProduct(id, { is_available: isAvailable })
 }
 
-// ============================================================
-// DELETE PRODUCT
-// ============================================================
-
 export async function deleteProduct(id) {
-  // Clean up storage image first
   const { data: product } = await fetchProduct(id)
   if (product?.image_url) {
     try {
@@ -139,7 +107,7 @@ export async function deleteProduct(id) {
       if (fileName) {
         await supabase.storage.from(BUCKETS.PRODUCT_IMAGES).remove([fileName])
       }
-    } catch (_) { /* non-fatal — proceed with DB delete */ }
+    } catch (_) { }
   }
 
   const { error } = await supabase
@@ -150,10 +118,6 @@ export async function deleteProduct(id) {
   if (error) return { error: error.message }
   return { error: null }
 }
-
-// ============================================================
-// UPLOAD PRODUCT IMAGE
-// ============================================================
 
 export async function uploadProductImage(file, productId) {
   const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
@@ -185,10 +149,6 @@ export async function uploadProductImage(file, productId) {
   return { url: publicUrl, error: null }
 }
 
-// ============================================================
-// FETCH CATEGORIES
-// ============================================================
-
 export async function fetchCategories() {
   const { data, error } = await supabase
     .from(TABLES.CATEGORIES)
@@ -202,27 +162,21 @@ export async function fetchCategories() {
   return { data: data || [], error: null }
 }
 
-// ============================================================
-// REALTIME SUBSCRIPTION
-// ============================================================
-
 export function subscribeToProducts({ onInsert, onUpdate, onDelete } = {}) {
   const channel = supabase
-    .channel(`products-realtime-${Date.now()}`)
+    .channel('products-realtime-channel')
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: TABLES.PRODUCTS },
-      async (payload) => {
-        const { data } = await fetchProduct(payload.new.id)
-        onInsert?.(data || payload.new)
+      (payload) => {
+        onInsert?.(payload.new)
       }
     )
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: TABLES.PRODUCTS },
-      async (payload) => {
-        const { data } = await fetchProduct(payload.new.id)
-        onUpdate?.(data || payload.new)
+      (payload) => {
+        onUpdate?.(payload.new)
       }
     )
     .on(

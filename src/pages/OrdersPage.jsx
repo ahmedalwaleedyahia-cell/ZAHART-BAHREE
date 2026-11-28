@@ -1,11 +1,8 @@
-﻿// ============================================================
-// src/pages/OrdersPage.jsx
-// ============================================================
-
-import { useOrders } from '../context/OrdersContext.jsx'
+﻿import { useOrders } from '../context/OrdersContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useSettings } from '../context/SettingsContext.jsx'
 import { useProducts } from '../context/ProductsContext.jsx'
+import { supabase, TABLES } from '../supabase/supabase.js'
 import EditOrderModal from '../components/EditOrderModal.jsx'
 import Skeleton from '../components/ui/Skeleton.jsx'
 import { fmtNum, fmtDateTime } from '../utils/format.js'
@@ -25,7 +22,7 @@ function getItemName(item) {
 }
 
 export default function OrdersPage({ showToast }) {
-  const { orders, loading, deleteOrder, updateOrderItems, reload } = useOrders()
+  const { orders, loading, deleteOrder, reload } = useOrders()
   const { products } = useProducts()
   const { isAdmin } = useAuth()
   const { settings } = useSettings()
@@ -36,14 +33,12 @@ export default function OrdersPage({ showToast }) {
   const [isDeleting, setIsDeleting] = useState(false)
   const [search, setSearch] = useState('')
 
-  // خانات الاختيار للطباعة في الأرشيف
   const [printCustomer, setPrintCustomer] = useState(true)
   const [printKitchen, setPrintKitchen] = useState(true)
 
   const printContainerRef = useRef(null)
   const receiptNum = receiptOrder?.invoice_number || receiptOrder?.order_number || receiptOrder?.id?.slice(0, 8) || '1'
 
-  // دالة الطباعة المباشرة في الأرشيف
   const handleSystemPrint = () => {
     const printContent = printContainerRef.current;
     if (!printContent) return;
@@ -109,29 +104,15 @@ export default function OrdersPage({ showToast }) {
     const targetOrder = orders.find(o => o.id === orderId)
     if (!targetOrder) return
 
-    const currentItems = targetOrder.items || targetOrder.order_items || []
-    const subtotal = Number(targetOrder.subtotal || 0)
-    const totalAmount = Number(targetOrder.total_amount || 0)
-    const vatAmount = Number(targetOrder.vat_amount || 0)
-    const discountAmount = Number(targetOrder.discount_amount || 0)
+    const { error } = await supabase
+      .from(TABLES.ORDERS)
+      .update({ payment_method: newMethod, updated_at: new Date().toISOString() })
+      .eq('id', orderId)
 
-    const extraUpdates = { payment_method: newMethod }
-
-    const result = await updateOrderItems(
-      orderId,
-      currentItems,
-      subtotal,
-      totalAmount,
-      vatAmount,
-      discountAmount,
-      extraUpdates
-    )
-
-    if (result.error) {
-      showToast?.(result.error, 'error')
+    if (error) {
+      showToast?.(error.message || 'فشل تحديث طريقة الدفع', 'error')
     } else {
       showToast?.(`تم تحديث طريقة الدفع إلى ${newMethod.toUpperCase()}`, 'success')
-      if (typeof reload === 'function') reload()
     }
   }
 
@@ -163,7 +144,6 @@ export default function OrdersPage({ showToast }) {
         </div>
       </div>
 
-      {/* شريط البحث فقط بدون فلاتر تواريخ */}
       <div style={{ marginBottom: '20px' }}>
         <div className="search-wrapper" style={{ width: '100%', position: 'relative' }}>
           <Search size={18} className="search-icon" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--txt3)' }} />
@@ -322,7 +302,6 @@ export default function OrdersPage({ showToast }) {
           )
       }
 
-      {/* --- نافذة تأكيد الحذف --- */}
       {deletingOrder && (
         <Modal onClose={() => setDeletingOrder(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '10px 10px 5px', direction: 'rtl' }}>
@@ -352,7 +331,6 @@ export default function OrdersPage({ showToast }) {
         </Modal>
       )}
 
-      {/* --- نافذة طباعة الأرشيف مع خانات الاختيار --- */}
       {receiptOrder && (
         <Modal onClose={() => setReceiptOrder(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: '320px' }}>
@@ -366,7 +344,6 @@ export default function OrdersPage({ showToast }) {
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptOrder(null)}>✕</button>
             </div>
 
-            {/* --- خانات الاختيار (Checkboxes) لطباعة الأرشيف --- */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '14px', fontWeight: '600' }}>
                 <input

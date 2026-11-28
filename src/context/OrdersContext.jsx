@@ -1,8 +1,4 @@
-﻿// ============================================================
-// src/context/OrdersContext.jsx
-// ============================================================
-
-import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
+﻿import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import {
   createOrder,
   fetchOrders,
@@ -47,7 +43,6 @@ export function OrdersProvider({ children }) {
   const summaryTimerRef = useRef(null)
   const lastDayKeyRef = useRef(new Date().toDateString())
 
-  // تحديث الملخص اليومي مع تأخير بسيط لتجميع التحديثات المتقاربة
   const refreshSummaryDebounced = useCallback((options = {}) => {
     if (summaryTimerRef.current) {
       clearTimeout(summaryTimerRef.current)
@@ -61,7 +56,6 @@ export function OrdersProvider({ children }) {
     }, 500)
   }, [])
 
-  // دالة تحميل الطلبات (تُظهر التحميل فقط عند showLoading = true)
   const loadOrders = useCallback(async (options = {}, { showLoading = true } = {}) => {
     if (showLoading) setLoading(true)
 
@@ -92,7 +86,6 @@ export function OrdersProvider({ children }) {
     }
   }, [profile, loadOrders])
 
-  // مراقبة تغير اليوم فقط (منتصف الليل) دون إعادة جلب كاملة كل دقيقة
   useEffect(() => {
     if (!profile) return
 
@@ -255,6 +248,7 @@ export function OrdersProvider({ children }) {
   const updateOrderStatus = useCallback(async (id, status) => {
     const res = await updateOrderStatusService(id, status)
     if (!res?.error) {
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)))
       refreshSummaryDebounced()
     }
     return res

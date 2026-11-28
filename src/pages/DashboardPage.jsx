@@ -6,8 +6,6 @@ import { fmtNum, fmtDateTime } from '../utils/format.js'
 import {
   fetchBestSellers,
   fetchDailySales,
-  fetchOrders,
-  fetchHourlySales
 } from '../services/orderService.js'
 
 import BarChart from '../components/ui/BarChart.jsx'
@@ -48,7 +46,7 @@ async function safeCall(fn, ...args) {
 }
 
 export default function DashboardPage() {
-  const { orders, loading: globalLoading, reload } = useOrders()
+  const { orders, loading: globalLoading } = useOrders()
   const { products } = useProducts()
 
   const [dateFrom, setDateFrom] = useState(() => getLocalDateString(new Date()))
@@ -56,7 +54,6 @@ export default function DashboardPage() {
 
   const [bestSellers, setBestSellers] = useState([])
   const [timelineData, setTimelineData] = useState([])
-  const [recentOrders, setRecentOrders] = useState([])
   const [chartsLoading, setChartsLoading] = useState(true)
 
   useEffect(() => {
@@ -67,31 +64,27 @@ export default function DashboardPage() {
       const options = { dateFrom, dateTo }
 
       try {
-        const start = new Date(dateFrom)
-        const end = new Date(dateTo)
+        const start = dateFrom ? new Date(dateFrom) : new Date()
+        const end = dateTo ? new Date(dateTo) : new Date()
         const diffDays = Math.max(
           1,
           Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1
         )
 
-        const [bs, ds, ro] = await Promise.all([
+        const [bs, ds] = await Promise.all([
           safeCall(fetchBestSellers, 5, options),
           safeCall(fetchDailySales, diffDays, options),
-          safeCall(fetchOrders, { limit: 6, dateFrom, dateTo })
         ])
 
         if (!isActive) return
 
         setBestSellers(Array.isArray(bs?.data) ? bs.data : [])
         setTimelineData(Array.isArray(ds?.data) ? ds.data : [])
-        setRecentOrders(Array.isArray(ro?.data) ? ro.data.slice(0, 6) : [])
-
       } catch (err) {
         console.error('[Dashboard Error]', err)
         if (isActive) {
           setBestSellers([])
           setTimelineData([])
-          setRecentOrders([])
         }
       } finally {
         if (isActive) setChartsLoading(false)
@@ -114,6 +107,10 @@ export default function DashboardPage() {
       return true
     })
   }, [orders, dateFrom, dateTo])
+
+  const recentOrders = useMemo(() => {
+    return filteredOrders.slice(0, 6)
+  }, [filteredOrders])
 
   const summary = useMemo(() => {
     let revenue = 0
@@ -170,7 +167,6 @@ export default function DashboardPage() {
         onFilterChange={({ dateFrom: newFrom, dateTo: newTo }) => {
           setDateFrom(newFrom)
           setDateTo(newTo)
-          reload?.({ dateFrom: newFrom, dateTo: newTo })
         }}
       />
 

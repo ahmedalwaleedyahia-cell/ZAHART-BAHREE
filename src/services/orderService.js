@@ -25,6 +25,38 @@ const getTodayLocalDateStr = () => {
   return `${year}-${month}-${day}`
 }
 
+const ORDER_SELECT = `
+  id,
+  invoice_number,
+  order_number,
+  cashier_id,
+  cashier_name,
+  payment_method,
+  order_type,
+  subtotal,
+  discount_pct,
+  discount_amount,
+  vat_rate,
+  vat_amount,
+  total_amount,
+  cash_given,
+  change_amount,
+  notes,
+  status,
+  created_at,
+  order_items (
+    id,
+    order_id,
+    product_id,
+    product_name,
+    product_name_ar,
+    unit_price,
+    quantity,
+    line_total,
+    category
+  )
+`
+
 export async function createOrder(orderData, items) {
   const { data: { user } } = await supabase.auth.getUser()
 
@@ -169,89 +201,99 @@ export async function fetchOrders({
   cashierId = null,
   dateFrom = null,
   dateTo = null,
+  limit = null,
 } = {}) {
-  const effectiveFrom = dateFrom || getTodayLocalDateStr()
-  const effectiveTo = dateTo || getTodayLocalDateStr()
-  const { fromIso, toIso } = formatLocalRange(effectiveFrom, effectiveTo)
+  const { fromIso, toIso } = formatLocalRange(dateFrom, dateTo)
 
-  let query = supabase
-    .from(TABLES.ORDERS)
-    .select(`
-      id,
-      invoice_number,
-      order_number,
-      cashier_id,
-      cashier_name,
-      payment_method,
-      order_type,
-      subtotal,
-      discount_pct,
-      discount_amount,
-      vat_rate,
-      vat_amount,
-      total_amount,
-      cash_given,
-      change_amount,
-      notes,
-      status,
-      created_at,
-      order_items (
-        id,
-        order_id,
-        product_id,
-        product_name,
-        product_name_ar,
-        unit_price,
-        quantity,
-        line_total,
-        category
-      )
-    `)
-    .order('created_at', { ascending: false })
-    .limit(500)
+  // إذا تم تمرير limit محدد (مثل DashboardPage)، نجلبه مباشرة باستعلام واحد
+  if (limit) {
+    let query = supabase
+      .from(TABLES.ORDERS)
+      .select(ORDER_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(Number(limit))
 
-  if (fromIso) query = query.gte('created_at', fromIso)
-  if (toIso) query = query.lte('created_at', toIso)
-  if (status) query = query.eq('status', status)
-  if (cashierId) query = query.eq('cashier_id', cashierId)
+    if (fromIso) query = query.gte('created_at', fromIso)
+    if (toIso) query = query.lte('created_at', toIso)
+    if (status) query = query.eq('status', status)
+    if (cashierId) query = query.eq('cashier_id', cashierId)
 
-  const { data, error } = await query
-
-  if (error) {
-    console.error('Error fetching orders:', error)
-    return { data: [], error: error.message }
-  }
-
-  if (!data || data.length === 0) return { data: [], error: null }
-
-  const normalizedData = data.map((order) => {
-    let finalItems = []
-    if (Array.isArray(order.order_items) && order.order_items.length > 0) {
-      finalItems = order.order_items
-    } else if (Array.isArray(order.items) && order.items.length > 0) {
-      finalItems = order.items
-    } else if (typeof order.items === 'string') {
-      try {
-        finalItems = JSON.parse(order.items)
-      } catch {
-        finalItems = []
-      }
+    const { data, error } = await query
+    if (error) {
+      console.error('Error fetching limited orders:', error)
+      return { data: [], error: error.message }
     }
 
     return {
-      ...order,
-      items: finalItems,
-      order_items: finalItems,
+      data: (data || []).map(normalizeOrderItems),
+      error: null,
     }
-  })
+  }
 
-  return { data: normalizedData, error: null }
+  // جلب جميع الطلبات بدون حد أقصى على دفعات (1000 لكل دفعة)
+  let allData = []
+  const pageSize = 1000
+  let page = 0
+  let hasMore = true
+
+  while (hasMore) {
+    let query = supabase
+      .from(TABLES.ORDERS)
+      .select(ORDER_SELECT)
+      .order('created_at', { ascending: false })
+      .range(page * pageSize, (page + 1) * pageSize - 1)
+
+    if (fromIso) query = query.gte('created_at', fromIso)
+    if (toIso) query = query.lte('created_at', toIso)
+    if (status) query = query.eq('status', status)
+    if (cashierId) query = query.eq('cashier_id', cashierId)
+
+    const { data, error } = await query
+
+    if (error) {
+      console.error('Error fetching orders batch:', error)
+      return { data: allData.map(normalizeOrderItems), error: error.message }
+    }
+
+    if (data && data.length > 0) {
+      allData = allData.concat(data)
+      if (data.length < pageSize) {
+        hasMore = false
+      } else {
+        page++
+      }
+    } else {
+      hasMore = false
+    }
+  }
+
+  return {
+    data: allData.map(normalizeOrderItems),
+    error: null,
+  }
+}
+
+function normalizeOrderItems(order) {
+  let finalItems = []
+  if (Array.isArray(order.order_items) && order.order_items.length > 0) {
+    finalItems = order.order_items
+  } else if (Array.isArray(order.items) && order.items.length > 0) {
+    finalItems = order.items
+  } else if (typeof order.items === 'string') {
+    try { finalItems = JSON.parse(order.items) } catch { finalItems = [] }
+  }
+
+  return {
+    ...order,
+    items: finalItems,
+    order_items: finalItems,
+  }
 }
 
 export async function updateOrderItems(orderId, newItems, subtotal, totalAmount, vatAmount, discountAmount, extraUpdates = {}) {
   const { data: oldOrder, error: fetchError } = await supabase
     .from(TABLES.ORDERS)
-    .select(`*, order_items(*)`)
+    .select(ORDER_SELECT)
     .eq('id', orderId)
     .single()
 
@@ -406,7 +448,7 @@ export async function updateOrderStatus(id, status) {
     .from(TABLES.ORDERS)
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id)
-    .select()
+    .select('id, status, updated_at')
     .single()
 
   if (error) return { data: null, error: error.message }
@@ -414,7 +456,7 @@ export async function updateOrderStatus(id, status) {
 }
 
 export async function fetchDailySales(days = 7, { dateFrom = null, dateTo = null } = {}) {
-  let query = supabase.from(VIEWS.DAILY_SALES).select('*')
+  let query = supabase.from(VIEWS.DAILY_SALES).select('sale_date, total_revenue, revenue, order_count')
 
   if (dateFrom && dateTo) {
     query = query.gte('sale_date', dateFrom).lte('sale_date', dateTo)
@@ -477,7 +519,7 @@ export async function fetchYearSummary({ dateFrom = null, dateTo = null } = {}) 
 
   let query = supabase
     .from(TABLES.ORDERS)
-    .select(`total_amount, vat_amount, subtotal, discount_amount`)
+    .select('total_amount, vat_amount, subtotal, discount_amount')
     .eq('status', 'completed')
 
   if (fromIso) query = query.gte('created_at', fromIso)

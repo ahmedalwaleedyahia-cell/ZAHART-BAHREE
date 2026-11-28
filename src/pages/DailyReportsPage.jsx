@@ -62,7 +62,7 @@ export default function DailyReportsPage() {
         if (selectedCat === 'all') return dateFilteredOrders
 
         return dateFilteredOrders.filter((order) => {
-            const items = order.items || []
+            const items = order.items || order.order_items || []
             return items.some((item) => {
                 const catSlug = productCategoryMap[item.product_id] || 'food'
                 return catSlug === selectedCat
@@ -78,7 +78,7 @@ export default function DailyReportsPage() {
 
         dateFilteredOrders.forEach((order) => {
             const method = (order.payment_method || '').toLowerCase()
-            const items = order.items || []
+            const items = order.items || order.order_items || []
 
             let categoryAmountInOrder = 0
 
